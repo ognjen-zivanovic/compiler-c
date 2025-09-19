@@ -4,6 +4,7 @@
 enum TokenType {
     IDENT,
     INT,
+    STRING,
 
     ASSIGN,
     PLUS,
@@ -14,6 +15,7 @@ enum TokenType {
 
     COMMA,
     SEMICOLON,
+    COLON,
 
     LPAREN,
     RPAREN,
@@ -23,7 +25,6 @@ enum TokenType {
     IF,
     ELSE,
     ELSEIF,
-    RETURN,
 
     TRUE,
     FALSE,
@@ -35,6 +36,9 @@ enum TokenType {
 
     FUNCTION,
     LET,
+    RETURN,
+
+    INT_TYPE,//TODO: find better name
 
     END
 };
@@ -60,5 +64,8 @@ struct Token* peek_next_token();
 
 void consume_next_token();
 struct Token* expect_token(enum TokenType type);
+
+// TODO: maybe find some better way to id stuff
+int get_token_index();
 
 #endif // LEXER_H

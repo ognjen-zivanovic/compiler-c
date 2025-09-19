@@ -3,23 +3,46 @@
 #include <stdlib.h>
 #include <string.h>
 
-
 void add_statement(struct AstBlock* block, struct AstNode* statement) {
     if (block->statement_count == block->statement_capacity) {
         block->statement_capacity *= 2;
         if (block->statement_capacity == 0) {
             block->statement_capacity = 1;
         }
-        printf("Realloc next size: %ld\n", block->statement_capacity * sizeof(struct AstNode));
         block->statements = realloc(block->statements, block->statement_capacity * sizeof(struct AstNode));
     }
     block->statements[block->statement_count] = statement;
     block->statement_count++;
 }
 
+void add_parameter(struct FunctionNode* function_node, const char* name, enum VariableType type) {
+    if (function_node->parameter_count == function_node->parameter_capacity) {
+        function_node->parameter_capacity *= 2;
+        if (function_node->parameter_capacity == 0) {
+            function_node->parameter_capacity = 1;
+        }
+        function_node->parameters = realloc(function_node->parameters, function_node->parameter_capacity * sizeof(struct StackVariable));
+    }
+    function_node->parameters[function_node->parameter_count].name = name;
+    function_node->parameters[function_node->parameter_count].type = type;
+    function_node->parameter_count++;
+}
+
+void add_argument(struct FunctionCallNode* function_call_node, struct AstNode* argument) {
+    if (function_call_node->argument_count == function_call_node->argument_capacity) {
+        function_call_node->argument_capacity *= 2;
+        if (function_call_node->argument_capacity == 0) {
+            function_call_node->argument_capacity = 1;
+        }
+        function_call_node->arguments = realloc(function_call_node->arguments, function_call_node->argument_capacity * sizeof(struct AstNode));
+    }
+    function_call_node->arguments[function_call_node->argument_count] = argument;
+    function_call_node->argument_count++;
+}
+
 struct AstNode* parse_primary() {
     struct Token* token = get_next_token();
-	//printf("PRIMARY TOKEN: %s\n", debug_token_type_name(token->type));
+    //printf("PRIMARY TOKEN: %s\n", debug_token_type_name(token->type));
 
     if (token->type == INT) {
         struct AstNode* node = malloc(sizeof(struct AstNode));
@@ -29,20 +52,52 @@ struct AstNode* parse_primary() {
         node->node = int_node;
         return node;
     } else if (token->type == IDENT) {
-        struct AstNode* node = malloc(sizeof(struct AstNode));
-        node->type = EXPRESSION_VARIABLE;
-        struct VariableNode* var_node = malloc(sizeof(struct VariableNode));
-        var_node->name = token->data;
-        node->node = var_node;
-        return node;
+        if (peek_next_token()->type == LPAREN) {
+            struct AstNode* node = malloc(sizeof(struct AstNode));
+            node->type = EXPRESSION_FUNCTION_CALL;
+            struct FunctionCallNode* function_call_node = malloc(sizeof(struct FunctionCallNode));
+            memset(function_call_node, 0, sizeof(struct FunctionCallNode));
+
+            function_call_node->name = token->data;
+
+            expect_token(LPAREN);
+
+            while (peek_next_token()->type != RPAREN) {
+                struct AstNode* argument = get_expression(1);
+
+                // TODO: add type checking for arguments and for the regurn value of get_expression and stuff idk
+                add_argument(function_call_node, argument);
+                if (peek_next_token()->type != RPAREN) {
+                    expect_token(COMMA);
+                }
+            }
+
+            expect_token(RPAREN);
+
+            node->node = function_call_node;
+            return node;
+        }
+        else {
+            struct AstNode* node = malloc(sizeof(struct AstNode));
+            node->type = EXPRESSION_VARIABLE;
+            struct VariableNode* var_node = malloc(sizeof(struct VariableNode));
+            var_node->name = token->data;
+            node->node = var_node;
+            return node;
+        }
     } else if (token->type == LPAREN) {
         struct AstNode* expr = get_expression(1);
 
-        expect_token(RPAREN); 
+        expect_token(RPAREN);
         return expr;
+    } else if (token->type == STRING) {
+        struct AstNode* node = malloc(sizeof(struct AstNode));
+        node->type = EXPRESSION_STRING;
+        node->node = token->data;
+        return node;
     } else {
         // Handle error
-        fprintf(stderr, "Unexpected token in primary expression.\n");
+        fprintf(stderr, "Unexpected token in primary expression: %s\n", debug_token_type_name(token->type));
         exit(1);
     }
 }
@@ -62,28 +117,28 @@ int get_precedence(enum TokenType type) {
 
 struct AstNode* get_expression(int min_precedence) {
     struct AstNode* left = parse_primary();
-	while (1) {
-		struct Token* token = peek_next_token();
-		int precedence = get_precedence(token->type);
+    while (1) {
+        struct Token* token = peek_next_token();
+        int precedence = get_precedence(token->type);
 
-		if (precedence < min_precedence) {
-			break;	
-		}
-		//printf("%d", precedence);
+        if (precedence < min_precedence) {
+            break;
+        }
+        //printf("%d", precedence);
 
         consume_next_token();
 
-		struct AstNode* right = get_expression(precedence + 1);
-		struct AstNode* node = malloc(sizeof(struct AstNode));
-		node->type = EXPRESSION_OPERATOR;
-		struct OperatorNode* operator_node = malloc(sizeof(struct OperatorNode));
-		operator_node->operator_type = token->type;
-		operator_node->left = left;
-		operator_node->right = right;
-		node->node = operator_node;
+        struct AstNode* right = get_expression(precedence + 1);
+        struct AstNode* node = malloc(sizeof(struct AstNode));
+        node->type = EXPRESSION_OPERATOR;
+        struct OperatorNode* operator_node = malloc(sizeof(struct OperatorNode));
+        operator_node->operator_type = token->type;
+        operator_node->left = left;
+        operator_node->right = right;
+        node->node = operator_node;
 
-		left = node;
-	}
+        left = node;
+    }
     return left;
 }
 
@@ -105,21 +160,20 @@ struct AstNode* get_statement() {
 
         expect_token(SEMICOLON);
     }
-	else if (token->type == IDENT) {
-		node->type = STATEMENT_ASSIGN;
+    else if (token->type == IDENT) {
+        node->type = STATEMENT_ASSIGN;
 
-		struct AssignNode* assign_node = malloc(sizeof(struct AssignNode));
-		assign_node->name = token->data;
+        struct AssignNode* assign_node = malloc(sizeof(struct AssignNode));
+        assign_node->name = token->data;
 
         expect_token(ASSIGN);
 
-		assign_node->value = get_expression(1);
-		node->node = assign_node;
+        assign_node->value = get_expression(1);
+        node->node = assign_node;
 
         expect_token(SEMICOLON);
-	}
+    }
     else if (token->type == IF) {
-        printf("WOOOOOOo\n");
         node->type = STATEMENT_IF;
         expect_token(LPAREN);
 
@@ -173,16 +227,17 @@ struct AstNode* get_statement() {
                 if (if_statement_node->else_if_capacity == 0) {
                     if_statement_node->else_if_capacity = 1;
                 }
-                printf("Realloc next size: %ld\n", if_statement_node->else_if_capacity * sizeof(struct AstBlock));
+
                 if_statement_node->else_if_blocks = realloc(if_statement_node->else_if_blocks, if_statement_node->else_if_capacity * sizeof(struct AstBlock));
-                printf("Realloc next size: %ld\n", if_statement_node->else_if_capacity * sizeof(struct ConditionalNode));
+
                 if_statement_node->else_if_conditions = realloc(if_statement_node->else_if_conditions, if_statement_node->else_if_capacity * sizeof(struct ConditionalNode));
             }
 
-
-            struct AstBlock* else_if_block = if_statement_node->else_if_blocks[if_statement_node->else_if_count];
+            struct AstBlock* else_if_block = malloc(sizeof(struct AstBlock));
             memset(else_if_block, 0, sizeof(struct AstBlock));
+            if_statement_node->else_if_blocks[if_statement_node->else_if_count] = else_if_block;
             if_statement_node->else_if_conditions[if_statement_node->else_if_count] = conditional_node;
+            if_statement_node->else_if_count++;
 
             while (peek_next_token()->type != RBRACE) {
                 struct AstNode* statement = get_statement();
@@ -213,12 +268,74 @@ struct AstNode* get_statement() {
 
         node->node = if_statement_node;
     }
+    else if (token->type == FUNCTION) {
+        node->type = STATEMENT_FUNCTION;
+        struct FunctionNode* function_node = malloc(sizeof(struct FunctionNode));
+        memset(function_node, 0, sizeof(struct FunctionNode));
+
+
+        token = get_next_token();
+        function_node->name = token->data;
+
+        expect_token(LPAREN);
+        while (peek_next_token()->type != RPAREN) {
+            const char* name = expect_token(IDENT)->data;
+            expect_token(COLON);
+            struct Token* type_token = get_next_token();
+            enum VariableType type;
+            if (type_token->type == INT_TYPE) {
+                type = INT_VARIABLE;
+            }
+            else {
+                fprintf(stderr, "Unknown type %s\n", debug_token_type_name(type_token->type));
+                exit(1);
+            }
+            add_parameter(function_node, name, type);
+            if (peek_next_token()->type != RPAREN) {
+                expect_token(COMMA);
+            }
+        }
+
+        int total_offset = 8;
+        for (int i = function_node->parameter_count - 1; i >= 0; i--) {
+            struct StackVariable* parameter = &function_node->parameters[i];
+            if (parameter->type == INT_VARIABLE) {
+                total_offset += 8;
+            }
+            parameter->offset = total_offset;
+        }
+
+        token = expect_token(RPAREN);
+
+        expect_token(LBRACE);
+
+        function_node->body = (struct AstBlock*) malloc(sizeof(struct AstBlock));
+        memset(function_node->body, 0, sizeof(struct AstBlock));
+
+        while (peek_next_token()->type != RBRACE) {
+            struct AstNode* statement = get_statement();
+            add_statement(function_node->body, statement);
+        }
+
+        expect_token(RBRACE);
+
+        node->node = function_node;
+    }
+    else if (token->type == RETURN) {
+        node->type = STATEMENT_RETURN;
+        struct ReturnNode* return_node = malloc(sizeof(struct ReturnNode));
+        return_node->value = get_expression(1);
+        node->node = return_node;
+
+        expect_token(SEMICOLON);
+    }
 
     return node;
 }
 
 
 void print_ast_node(struct AstNode* node) {
+    return;
     switch (node->type) {
     case EXPRESSION_INT:
         printf("EXPRESSION_INT value: %d\n", ((struct IntNode*)node->node)->value);
@@ -232,21 +349,20 @@ void print_ast_node(struct AstNode* node) {
         break;
     case EXPRESSION_OPERATOR:
         printf("EXPRESSION_OPERATOR operator: %s\n", debug_token_type_name(((struct OperatorNode*)node->node)->operator_type));
-		printf("LEFT: ");
+        printf("LEFT: ");
         print_ast_node(((struct OperatorNode*)node->node)->left);
-		printf("RIGHT: ");
+        printf("RIGHT: ");
         print_ast_node(((struct OperatorNode*)node->node)->right);
         break;
-	case STATEMENT_ASSIGN:
-		printf("STATEMENT_ASSIGN name: %s\n", ((struct AssignNode*)node->node)->name);
-		print_ast_node(((struct AssignNode*)node->node)->value);
-		break;
+    case STATEMENT_ASSIGN:
+        printf("STATEMENT_ASSIGN name: %s\n", ((struct AssignNode*)node->node)->name);
+        print_ast_node(((struct AssignNode*)node->node)->value);
+        break;
     case EXPRESSION_CONDITIONAL:
-    printf("FUCK MAN\n");
         printf("EXPRESSION_CONDITIONAL operator: %s\n", debug_token_type_name(((struct ConditionalNode*)node->node)->operator_type));
-		printf("LEFT: \n");
+        printf("LEFT: \n");
         print_ast_node(((struct ConditionalNode*)node->node)->left);
-		printf("RIGHT: \n");
+        printf("RIGHT: \n");
         print_ast_node(((struct ConditionalNode*)node->node)->right);
         break;
     case STATEMENT_IF:

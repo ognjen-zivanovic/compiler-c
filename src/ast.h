@@ -2,15 +2,19 @@
 #define AST_H
 
 #include "lexer.h"
+#include "variable.h"
 
 enum AstNodeType {
     EXPRESSION_INT,
     EXPRESSION_VARIABLE,
+    EXPRESSION_FUNCTION_CALL,
     EXPRESSION_OPERATOR,
     EXPRESSION_CONDITIONAL,
     STATEMENT_LET,
+    STATEMENT_FUNCTION,
     STATEMENT_IF,
 	STATEMENT_ASSIGN,
+    STATEMENT_RETURN,
 };
 
 struct AstNode {
@@ -27,12 +31,34 @@ struct AstBlock {
 void add_statement(struct AstBlock* block, struct AstNode* statement);
 
 struct LetNode {
-    char* name;
+    const char* name;
+    struct AstNode* value;
+};
+struct FunctionNode {
+    const char* name;
+    struct AstBlock* body;
+    struct StackVariable* parameters;
+    int parameter_count;
+    int parameter_capacity;
+};
+
+void add_parameter(struct FunctionNode* function_node, const char* name, enum VariableType type);
+
+struct FunctionCallNode {
+    const char* name;
+    struct AstNode** arguments;
+    int argument_count;
+    int argument_capacity;
+};
+
+void add_argument(struct FunctionCallNode* function_call_node, struct AstNode* argument);
+
+struct ReturnNode {
     struct AstNode* value;
 };
 
 struct AssignNode {
-	char* name;
+	const char* name;
 	struct AstNode* value;
 };
 
@@ -58,8 +84,9 @@ struct IfStatementNode {
     int else_if_capacity;
 };
 
+
 struct VariableNode {
-    char* name;
+    const char* name;
 };
 
 struct IntNode {

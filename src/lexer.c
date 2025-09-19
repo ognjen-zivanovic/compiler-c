@@ -9,6 +9,8 @@ const char* debug_token_type_name(enum TokenType type) {
         return "IDENT";
     case INT:
         return "INT";
+    case STRING:
+        return "STRING";
     case ASSIGN:
         return "ASSIGN";
     case PLUS:
@@ -55,12 +57,26 @@ const char* debug_token_type_name(enum TokenType type) {
         return "LT";
     case GT:
         return "GT";
+    case COLON:
+        return "COLON";
+    case INT_TYPE:
+        return "INT_TYPE";
     default:
         return "UNKNOWN";
     }
 }
 
-const char *input_text = "let a = 15; if (a > 10) { a = a + 1; } else { a = a - 1; }";
+const char *input_text = "\
+let str = \"Lex me daddy!\"; \
+let a = 12; \
+let c = test_func(5 + 5 * a, 10 - 14);\
+fn test_func(a: int, b: int) { \
+    return a + b; \
+} \
+";
+
+//const char *input_text = "let a = 5; let b = a; let c = 2 * a + b;";
+
 // const char *input_text = "let five = 5;"
 //                       "let ten = 10;"
 //                       "let add = fn(x, y) {"
@@ -119,6 +135,33 @@ int token_count = 0;
 int token_capacity = 0;
 int token_index = 0;
 
+int get_token_index() {
+    return token_index;
+}
+
+char* read_string() {
+    char* value;
+    int size = 0;
+    if (get_next_character() != '"') {
+        lexer_position++;
+        value = malloc(1);
+        value[0] = get_curr_character();
+        lexer_position++;
+        size++;
+        while (get_curr_character() != '"') {
+            value = realloc(value, size + 1);
+            value[size] = get_curr_character();
+            size++;
+            lexer_position++;
+        }
+    }
+    value = realloc(value, size + 1);
+    value[size] = '\0';
+
+    printf("LOADED STRING: %s\n", value);
+    return value;
+}
+
 void lex_next_token(struct Token* new_token) {
     skip_whitespace();
 
@@ -138,7 +181,6 @@ void lex_next_token(struct Token* new_token) {
             // Need to resize?
             if (length + 1 >= capacity) { // +1 to leave space for null terminator
                 capacity *= 2;
-                printf("Realloc next size: %ld\n", capacity * sizeof(char));
                 char *new_token_text = realloc(token_text, capacity);
                 if (!new_token_text) {
                     fprintf(stderr, "Realloc failed\n");
@@ -156,7 +198,8 @@ void lex_next_token(struct Token* new_token) {
         token_text[length] = '\0';
         if (strcmp(token_text, "let") == 0) {
             new_token->type = LET;
-        } else if (strcmp(token_text, "fn") == 0) {
+        }
+        else if (strcmp(token_text, "fn") == 0) {
             new_token->type = FUNCTION;
         }
         else if (strcmp(token_text, "if") == 0) {
@@ -165,9 +208,15 @@ void lex_next_token(struct Token* new_token) {
         else if (strcmp(token_text, "else") == 0) {
             new_token->type = ELSE;
         }
-        //else if (strcmp(token_text, "else if") == 0) {
-        //    new_token->type = ELSEIF;
-        //}
+        else if (strcmp(token_text, "elseif") == 0) {
+            new_token->type = ELSEIF;
+        }
+        else if (strcmp(token_text, "return") == 0) {
+            new_token->type = RETURN;
+        }
+        else if (strcmp(token_text, "int") == 0) {
+            new_token->type = INT_TYPE;
+        }
         else {
             new_token->type = IDENT;
             new_token->data = token_text;
@@ -196,7 +245,13 @@ void lex_next_token(struct Token* new_token) {
     }
     else {
         char curr = get_curr_character();
-        if (curr == '+') {
+
+        if (curr == '"') {
+            char* value = read_string();
+            new_token->type = STRING;
+            new_token->data = value;
+        }
+        else if (curr == '+') {
             new_token->type = PLUS;
         }
         else if (curr == '-') {
@@ -229,6 +284,9 @@ void lex_next_token(struct Token* new_token) {
         else if (curr == '>') {
             new_token->type = GT;
         }
+        else if (curr == ':') {
+            new_token->type = COLON;
+        }
         else if (curr == ';') {
             new_token->type = SEMICOLON;
         }
@@ -236,6 +294,7 @@ void lex_next_token(struct Token* new_token) {
             char next = get_next_character();
             if (next == '=') {
                 new_token->type = EQ;
+                lexer_position++;
             }
             else {
                 new_token->type = ASSIGN;
@@ -245,6 +304,7 @@ void lex_next_token(struct Token* new_token) {
             char next = get_next_character();
             if (next == '=') {
                 new_token->type = NEQ;
+                lexer_position++;
             }
             else {
                 new_token->type = BANG;
@@ -259,6 +319,7 @@ void lex_next_token(struct Token* new_token) {
 
         lexer_position++;
     }
+    printf("TOKEN: %s\n", debug_token_type_name(new_token->type));
 }
 
 void lex_all_tokens() {
@@ -272,14 +333,12 @@ void lex_all_tokens() {
             tokens = realloc(tokens, token_capacity * sizeof(struct Token));
         }
         lex_next_token(&tokens[token_count]);
-        printf("GOT TOKEN %s\n", debug_token_type_name(tokens[token_count].type));
         token_count++;
     }
 }
 
 
 struct Token* get_next_token() {
-    //printf("GOT TOKEN %s\n", debug_token_type_name(tokens[token_index]->type));
     if (token_index >= token_count) {
         return NULL;
     }
