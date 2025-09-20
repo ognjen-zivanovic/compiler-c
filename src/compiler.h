@@ -5,34 +5,18 @@
 #include "ast.h"
 #include "variable.h"
 
-struct StackFrame {
-    struct StackVariable* variables;
-    int array_count;
-    int array_capacity;
-    int stack_size;
-
-    struct StackFrame* parent;
-};
-
-struct GlobalScope {
-    struct GlobalVariable* variables;
-    int array_count;
-    int array_capacity;
-};
-
 struct TextBuffer {
     char* buffer;
     int buffer_size;
     int buffer_capacity;
 };
 
+extern int rsp_offset;
+
 struct TextBuffer* new_text_buffer();
 void add_to_text_buffer(struct TextBuffer* buffer, const char* text);
+void terminate_buffer(struct TextBuffer* buffer);
 
-struct StackFrame* new_stack_frame(struct StackFrame* parent);
-void add_variable(struct StackFrame* stack_frame, const char* name, int size, enum VariableType type, int offset);
-struct StackVariable* get_variable(struct StackFrame* stack_frame, const char* name);
-void compile_operator_expression(struct OperatorNode* operator_node, struct StackFrame* stack_frame);
-void put_value_into_register(struct AstNode* node, struct StackFrame* stack_frame, const char* register_name);
-
+void compile_expression_into_register(struct TextBuffer* text_buffer, struct AstNode* node, struct StackFrame* stack_frame, const char* register_name);
+void compile_binary_expression(struct TextBuffer* text_buffer, struct BinaryExpressionNode* binary_expression_node, struct StackFrame* stack_frame);
 #endif // COMPILER_H

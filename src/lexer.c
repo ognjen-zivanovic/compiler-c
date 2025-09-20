@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <assert.h>
 #include "string.h"
 #include "lexer.h"
 
@@ -67,11 +68,12 @@ const char* debug_token_type_name(enum TokenType type) {
 }
 
 const char *input_text = "\
-let str = \"Lex me daddy!\"; \
-let a = 12; \
-let c = test_func(5 + 5 * a, 10 - 14);\
-fn test_func(a: int, b: int) { \
-    return a + b; \
+fn main() { \
+    let a = 5 + add(7, 12); \
+    print(\"Hello, World!\"); \
+} \
+fn add(x: int, y: int) { \
+    return x + y; \
 } \
 ";
 
@@ -356,6 +358,8 @@ struct Token* expect_token(enum TokenType type) {
     struct Token* token = get_next_token();
     if (token->type != type) {
         fprintf(stderr, "Expected token %s, got %s\n", debug_token_type_name(type), debug_token_type_name(token->type));
+        int* a = NULL;
+        *a = 5;
         exit(1);
     }
     return token;

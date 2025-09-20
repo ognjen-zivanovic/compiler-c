@@ -8,8 +8,9 @@ enum AstNodeType {
     EXPRESSION_INT,
     EXPRESSION_VARIABLE,
     EXPRESSION_FUNCTION_CALL,
-    EXPRESSION_OPERATOR,
+    EXPRESSION_BINARY,
     EXPRESSION_CONDITIONAL,
+    EXPRESSION_STRING,
     STATEMENT_LET,
     STATEMENT_FUNCTION,
     STATEMENT_IF,
@@ -30,7 +31,7 @@ struct AstBlock {
 
 void add_statement(struct AstBlock* block, struct AstNode* statement);
 
-struct LetNode {
+struct AssignNode {
     const char* name;
     struct AstNode* value;
 };
@@ -57,19 +58,19 @@ struct ReturnNode {
     struct AstNode* value;
 };
 
-struct AssignNode {
-	const char* name;
-	struct AstNode* value;
+struct StringNode {
+    char* name;
 };
 
-struct OperatorNode {
-    enum TokenType operator_type;
+
+struct BinaryExpressionNode {
+    enum TokenType binary_expression_type;
     struct AstNode* left;
     struct AstNode* right;
 };
 
 struct ConditionalNode {
-    enum TokenType operator_type;
+    enum TokenType binary_expression_type;
     struct AstNode* left;
     struct AstNode* right;
 };
