@@ -12,6 +12,8 @@ const char* debug_token_type_name(enum TokenType type) {
         return "INT";
     case STRING:
         return "STRING";
+    case CHAR:
+        return "CHAR";
     case ASSIGN:
         return "ASSIGN";
     case PLUS:
@@ -26,6 +28,8 @@ const char* debug_token_type_name(enum TokenType type) {
         return "BANG";
     case COMMA:
         return "COMMA";
+    case ARROW:
+        return "ARROW";
     case SEMICOLON:
         return "SEMICOLON";
     case LPAREN:
@@ -38,8 +42,14 @@ const char* debug_token_type_name(enum TokenType type) {
         return "RBRACE";
     case FUNCTION:
         return "FUNCTION";
+    case CONST:
+        return "CONST";
     case LET:
         return "LET";
+    case WHILE:
+        return "WHILE";
+    case FOR:
+        return "FOR";
     case IF:
         return "IF";
     case ELSE:
@@ -62,20 +72,122 @@ const char* debug_token_type_name(enum TokenType type) {
         return "COLON";
     case INT_TYPE:
         return "INT_TYPE";
+    case LONG_TYPE:
+        return "LONG_TYPE";
+    case CHAR_TYPE:
+        return "CHAR_TYPE";
+    case BOOL_TYPE:
+        return "BOOL_TYPE";
+    case STRING_TYPE:
+        return "STRING_TYPE";
+    case LOGICAL_AND:
+        return "LOGICAL_AND";
+    case LOGICAL_OR:
+        return "LOGICAL_OR";
+    case LOGICAL_XOR:
+        return "LOGICAL_XOR";
+    case BITWISE_AND:
+        return "BITWISE_AND";
+    case BITWISE_OR:
+        return "BITWISE_OR";
+    case BITWISE_XOR:
+        return "BITWISE_XOR";
+    case NEW:
+        return "NEW";
+    case STRUCT:
+        return "STRUCT";
     default:
+        fprintf(stderr, "Unknown token type %d\n", type);
         return "UNKNOWN";
     }
 }
 
-const char *input_text = "\
-fn main() { \
-    let a = 5 + add(7, 12); \
-    print(\"Hello, World!\"); \
-} \
-fn add(x: int, y: int) { \
-    return x + y; \
-} \
+/*
+"\
+fn main() {\
+    for (let i = 0; i < 10; i = i + 1) {\
+        let s = \"\\t\" + \"Five moree: \" + int_to_str(i) + \"Hello\" + \" world\" + \"test\" + int_to_str(i) + \"\\n\";\
+        print(s);\
+    }\
+    print(\"\\n\");\
+}\
 ";
+
+const char* input_text_ne_veruj = "\
+let a = \"Global string\\n\";\
+fn main() {\
+    print(a);\
+    a = \"New string\\n\";\
+    print(a);\
+}\
+";
+
+const char* input_text_pr = "\
+struct Test {\
+    a: int,\
+    b: int*,\
+    c: char,\
+    d: int,\
+}\
+let cnt = 0;\
+fn main() {\
+    let test = new Test*;\
+    test->a = 55;\
+    test->b = new int*;\
+    *(test->b) = 69;\
+    test->d = (test->a) * (*(test->b));\
+    cnt = cnt + 129;\
+    print(int_to_str(test->d));\
+    print(\"\\n\");\
+    print(int_to_str(cnt));\
+\
+    for (let i = 0; i < 10; i = i + 1) {\
+        print(int_to_str(i));\
+        print(\"\\n\");\
+    }\
+}\
+";
+
+const char *input_text_big = "\
+fn fib(x: int): int {\
+    if (x < 2) {\
+        return 1;\
+    }\
+    return fib(x - 1) + fib(x - 2);\
+}\
+\
+fn my_fav_str(x: int): str {\
+    if (x < 10) {\
+        return \"My favorite number is less than 10\\n\";\
+    } \
+    else {\
+        return \"My favorite number is greater than 10\\n\";\
+    } \
+}\
+let a = 5; \
+fn main() { \
+    let b = 26 * 6;\
+    let c = a | b; \
+\
+    let d = 216 / 19; \
+    print(int_to_str(d));\
+    print(\"\\n\");\
+\
+    let first = my_fav_str(18);\
+    print(first); \
+    print(my_fav_str(2)); \
+\
+    let ff = fib(20) * c;\
+    print(int_to_str(ff));\
+\
+}\
+";
+
+const char *input_text_hello = "\
+fn main() { \
+    print(\"HELLO WORLD\\n\"); \
+}";
+*/
 
 //const char *input_text = "let a = 5; let b = a; let c = 2 * a + b;";
 
@@ -95,10 +207,9 @@ fn add(x: int, y: int) { \
 //                       "10 == 10;"
 //                       "10 != 10;";
 
+const char* input_text;
 int lexer_position = 0;
 int text_size = 0;
-
-// TODO: fix for EOF
 
 char get_curr_character() {
     if (lexer_position >= text_size) {
@@ -114,7 +225,7 @@ char get_next_character() {
 }
 
 void skip_whitespace() {
-    while (lexer_position < strlen(input_text) &&
+    while (lexer_position < text_size &&
             (input_text[lexer_position] == ' ' || input_text[lexer_position] == '\t' || input_text[lexer_position] == '\n' || input_text[lexer_position] == '\r')) {
         lexer_position++;
     }
@@ -141,6 +252,10 @@ int get_token_index() {
     return token_index;
 }
 
+void unconsume_token() {
+    token_index--;
+}
+
 char* read_string() {
     char* value;
     int size = 0;
@@ -160,7 +275,28 @@ char* read_string() {
     value = realloc(value, size + 1);
     value[size] = '\0';
 
-    printf("LOADED STRING: %s\n", value);
+    //printf("LOADED STRING: %s\n", value);
+    return value;
+}
+// TODO: fix this shit, this code is ass
+char* read_char() {
+    char* value;
+    int size = 0;
+    if (get_next_character() != '\'') {
+        lexer_position++;
+        value = malloc(1);
+        value[0] = get_curr_character();
+        lexer_position++;
+        size++;
+        while (get_curr_character() != '\'') {
+            value = realloc(value, size + 1);
+            value[size] = get_curr_character();
+            size++;
+            lexer_position++;
+        }
+    }
+    value = realloc(value, size + 1);
+    value[size] = '\0';
     return value;
 }
 
@@ -175,9 +311,9 @@ void lex_next_token(struct Token* new_token) {
             fprintf(stderr, "Initial malloc failed\n");
             exit(1);
         }
-        while (lexer_position < strlen(input_text)) {
+        while (lexer_position < text_size) {
             char curr = get_curr_character();
-            if (!isCharacter()) {
+            if (!(isCharacter() || isDigit())) {
                 break;
             }
             // Need to resize?
@@ -204,6 +340,9 @@ void lex_next_token(struct Token* new_token) {
         else if (strcmp(token_text, "fn") == 0) {
             new_token->type = FUNCTION;
         }
+        else if (strcmp(token_text, "const") == 0) {
+            new_token->type = CONST;
+        }
         else if (strcmp(token_text, "if") == 0) {
             new_token->type = IF;
         }
@@ -216,22 +355,53 @@ void lex_next_token(struct Token* new_token) {
         else if (strcmp(token_text, "return") == 0) {
             new_token->type = RETURN;
         }
+        else if (strcmp(token_text, "while") == 0) {
+            new_token->type = WHILE;
+        }
+        else if (strcmp(token_text, "for") == 0) {
+            new_token->type = FOR;
+        }
+        else if (strcmp(token_text, "new") == 0) {
+            new_token->type = NEW;
+        }
+        else if (strcmp(token_text, "struct") == 0) {
+            new_token->type = STRUCT;
+        }
         else if (strcmp(token_text, "int") == 0) {
             new_token->type = INT_TYPE;
+        }
+        else if (strcmp(token_text, "long") == 0) {
+            new_token->type = LONG_TYPE;
+        }
+        else if (strcmp(token_text, "char") == 0) {
+            new_token->type = CHAR_TYPE;
+        }
+        else if (strcmp(token_text, "bool") == 0) {
+            new_token->type = BOOL_TYPE;
+        }
+        else if (strcmp(token_text, "str") == 0) {
+            new_token->type = STRING_TYPE;
+        }
+        //else if (strcmp(token_text, "any") == 0) { }
+        else if (strcmp(token_text, "true") == 0) {
+            new_token->type = TRUE;
+        }
+        else if (strcmp(token_text, "false") == 0) {
+            new_token->type = FALSE;
         }
         else {
             new_token->type = IDENT;
             new_token->data = token_text;
         }
 
-        if (!new_token->type == IDENT) {
+        if (new_token->type != IDENT) {
             free(token_text);
         }
     }
     else if (isDigit()) {
         int* value = (int*)malloc(sizeof(int));
         *value = 0;
-        while (lexer_position < strlen(input_text)) {
+        while (lexer_position < text_size) {
             char curr = get_curr_character();
             if (!(isDigit() || curr == '.')) {
                 break;
@@ -253,11 +423,23 @@ void lex_next_token(struct Token* new_token) {
             new_token->type = STRING;
             new_token->data = value;
         }
+        else if (curr == '\'') {
+            char* value = read_char();
+            new_token->type = CHAR;
+            new_token->data = value;
+        }
         else if (curr == '+') {
             new_token->type = PLUS;
         }
         else if (curr == '-') {
-            new_token->type = MINUS;
+            char next = get_next_character();
+            if (next == '>') {
+                lexer_position++;
+                new_token->type = ARROW;
+            }
+            else {
+                new_token->type = MINUS;
+            }
         }
         else if (curr == '*') {
             new_token->type = ASTERISK;
@@ -312,16 +494,46 @@ void lex_next_token(struct Token* new_token) {
                 new_token->type = BANG;
             }
         }
+        else if (curr == '&') {
+            char next = get_next_character();
+            if (next == '&') {
+                new_token->type = LOGICAL_AND;
+                lexer_position++;
+            }
+            else {
+                new_token->type = BITWISE_AND;
+            }
+        }
+        else if (curr == '|') {
+            char next = get_next_character();
+            if (next == '|') {
+                new_token->type = LOGICAL_OR;
+                lexer_position++;
+            }
+            else {
+                new_token->type = BITWISE_OR;
+            }
+        }
+        else if (curr == '^') {
+            char next = get_next_character();
+            if (next == '^') {
+                new_token->type = LOGICAL_XOR;
+                lexer_position++;
+            }
+            else {
+                new_token->type = BITWISE_XOR;
+            }
+        }
         else if (curr == '\0') {
             new_token->type = END;
         }
         else {
-            printf("Unknown character %c\n", get_curr_character());
+            fprintf(stderr, "Unknown character %c\n", get_curr_character());
         }
 
         lexer_position++;
     }
-    printf("TOKEN: %s\n", debug_token_type_name(new_token->type));
+    //fprintf(stderr, "TOKEN: %s\n", debug_token_type_name(new_token->type));
 }
 
 void lex_all_tokens() {

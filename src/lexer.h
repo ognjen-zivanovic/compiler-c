@@ -1,10 +1,13 @@
 #ifndef LEXER_H
 #define LEXER_H
 
+#include "variable.h"
+
 enum TokenType {
     IDENT,
     INT,
     STRING,
+    CHAR,
 
     ASSIGN,
     PLUS,
@@ -16,6 +19,8 @@ enum TokenType {
     COMMA,
     SEMICOLON,
     COLON,
+
+    ARROW,
 
     LPAREN,
     RPAREN,
@@ -34,14 +39,34 @@ enum TokenType {
     LT,
     GT,
 
+    LOGICAL_AND,
+    LOGICAL_OR,
+    LOGICAL_XOR,
+
+    BITWISE_AND,
+    BITWISE_OR,
+    BITWISE_XOR,
+
     FUNCTION,
     LET,
+    CONST,
     RETURN,
+    STRUCT,
+    WHILE,
+    FOR,
 
-    INT_TYPE,//TODO: find better name
+    INT_TYPE,
+    LONG_TYPE,
+    CHAR_TYPE,
+    BOOL_TYPE,
+    STRING_TYPE,
+
+    NEW,
 
     END
 };
+
+extern const char* input_text;
 
 const char* debug_token_type_name(enum TokenType type);
 
@@ -63,6 +88,7 @@ struct Token* get_next_token();
 struct Token* peek_next_token();
 
 void consume_next_token();
+void unconsume_token();
 struct Token* expect_token(enum TokenType type);
 
 // TODO: maybe find some better way to id stuff

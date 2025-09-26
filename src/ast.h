@@ -9,13 +9,21 @@ enum AstNodeType {
     EXPRESSION_VARIABLE,
     EXPRESSION_FUNCTION_CALL,
     EXPRESSION_BINARY,
+    EXPRESSION_UNARY,
     EXPRESSION_CONDITIONAL,
-    EXPRESSION_STRING,
+    EXPRESSION_STRING_LITERAL,
+    EXPRESSION_STRUCT_MEMBER,
+    EXPRESSION_CHAR,
+    EXPRESSION_NEW,
+    EXPRESSION_ARROW,
     STATEMENT_LET,
     STATEMENT_FUNCTION,
     STATEMENT_IF,
+    STATEMENT_WHILE,
+    STATEMENT_FOR,
 	STATEMENT_ASSIGN,
     STATEMENT_RETURN,
+    STATEMENT_STRUCT,
 };
 
 struct AstNode {
@@ -33,17 +41,34 @@ void add_statement(struct AstBlock* block, struct AstNode* statement);
 
 struct AssignNode {
     const char* name;
-    struct AstNode* value;
+    struct AstNode* lvalue;
+    struct AstNode* rvalue;
+    bool is_const;
 };
 struct FunctionNode {
     const char* name;
     struct AstBlock* body;
-    struct StackVariable* parameters;
-    int parameter_count;
-    int parameter_capacity;
 };
 
-void add_parameter(struct FunctionNode* function_node, const char* name, enum VariableType type);
+struct FunctionSignature {
+    const char* name;
+    struct StackVariable* parameters;
+    int parameter_count;
+    int parameter_capacity; 
+    enum VariableType return_type;
+};
+
+struct FunctionRegistry {
+    struct FunctionSignature* signatures;
+    int signature_count;
+    int signature_capacity;
+};
+
+extern struct FunctionRegistry* function_registry;
+
+void add_parameter(struct FunctionSignature* function_signature, const char* name, enum VariableType type);
+struct FunctionSignature* add_signature(struct FunctionRegistry* function_registry);
+struct FunctionSignature* get_signature(struct FunctionRegistry* function_registry, const char* name);
 
 struct FunctionCallNode {
     const char* name;
@@ -58,8 +83,16 @@ struct ReturnNode {
     struct AstNode* value;
 };
 
-struct StringNode {
+struct StringLiteralNode {
     char* name;
+};
+
+struct CharNode {
+    char* name;
+};
+
+struct NewNode {
+    enum VariableType type;
 };
 
 
@@ -69,22 +102,42 @@ struct BinaryExpressionNode {
     struct AstNode* right;
 };
 
-struct ConditionalNode {
-    enum TokenType binary_expression_type;
-    struct AstNode* left;
-    struct AstNode* right;
+struct UnaryExpressionNode {
+    enum TokenType unary_expression_type;
+    struct AstNode* value;
 };
+
+struct ArrowNode {
+    struct AstNode* left;
+    struct AstNode* member;
+};
+
+struct StructMemberNode {
+    const char* name;
+};
+
 
 struct IfStatementNode {
     struct AstNode* condition;
     struct AstBlock* then_block;
     struct AstBlock* else_block;
-    struct ConditionalNode** else_if_conditions;
+    struct AstNode** else_if_conditions;
     struct AstBlock** else_if_blocks;
     int else_if_count;
     int else_if_capacity;
 };
 
+struct WhileStatementNode {
+    struct AstNode* condition;
+    struct AstBlock* body;
+};
+
+struct ForStatementNode {
+    struct AstNode* initializer;
+    struct AstNode* condition;
+    struct AstNode* increment;
+    struct AstBlock* body;
+};
 
 struct VariableNode {
     const char* name;
@@ -100,6 +153,13 @@ void print_ast_node(struct AstNode* node);
 struct AstNode* get_expression(int min_precedence);
 
 struct AstNode* get_statement();
+
+struct StructNode {
+    const char* name;
+};
+
+
+const char* debug_ast_node_type_name(enum AstNodeType type);
 
 
 #endif
