@@ -107,7 +107,13 @@ enum VariableType parse_type() {
             consume_next_token();
             base_type = to_pointer(base_type);
         }
-        else { // TODO: add arrays
+        else if (token->type == LBRACKET) {
+            consume_next_token();
+            //struct AstNode* index = get_expression(1); // TODO: add array size
+            expect_token(RBRACKET);
+            base_type = to_array(base_type);
+        }
+        else {
             break;
         }
     }
@@ -193,12 +199,12 @@ struct AstNode* parse_primary() {
 
         enum VariableType type = parse_type();
 
-        if (is_pointer(type)) {
-            type = dereference_type(type);
-        }
-        else if (is_array(type)) {
-            // TODO: implement arrays
-        }
+//        if (is_pointer(type)) {
+//            type = dereference_type(type);
+//        }
+//        else if (is_array(type)) {
+//            // TODO: implement arrays
+//        }
 
         new_node->type = type;
 
@@ -229,7 +235,9 @@ int get_precedence(enum TokenType type) {
     case EQ:
     case NEQ:
     case LT:
+    case LTE:
     case GT:
+    case GTE:
         return 4;
     case PLUS:
     case MINUS:
@@ -244,50 +252,14 @@ int get_precedence(enum TokenType type) {
         return 8;
     case BITWISE_AND:
         return 9;
+    case LBRACKET:
     case ARROW:
+    case DOT:
         return 10;
     default:
         return 0;
     }
 }
-
-
-// int get_precedence(enum TokenType type) {
-//     switch (type) {
-//     case LOGICAL_OR:
-//         return 1;
-//     case LOGICAL_XOR:
-//         return 2;
-//     case LOGICAL_AND:
-//         return 3;
-
-//     case PLUS:
-//     case MINUS:
-//         return 4;
-
-//     case ASTERISK:
-//     case SLASH:
-//         return 5;
-
-//     case EQ:
-//     case NEQ:
-//     case LT:
-//     case GT:
-//         return 6;
-
-//     case BITWISE_OR:
-//         return 7;
-//     case BITWISE_XOR:
-//         return 8;
-//     case BITWISE_AND:
-//         return 9;
-
-//     default:
-//         fprintf(stderr, "Unsupported TokenType: %d\n", debug_token_type_name(type));
-//         exit(1);
-//     }
-// }
-
 
 
 struct AstNode* get_expression(int min_precedence) {
@@ -321,6 +293,54 @@ struct AstNode* get_expression(int min_precedence) {
             node->node = arrow_node;
             left = node;
         }
+        else if (token->type == LBRACKET) {
+            consume_next_token();
+            struct AstNode* index = get_expression(1);
+            expect_token(RBRACKET);
+
+            struct AstNode* node = malloc(sizeof(struct AstNode));
+            node->type = EXPRESSION_INDEX;
+            struct IndexNode* index_node = malloc(sizeof(struct IndexNode));
+            index_node->left = left;
+            index_node->index = index;
+            node->node = index_node;
+            left = node;
+        }
+        else if (token->type == DOT) {
+            consume_next_token();
+            // left is the first argument
+            fprintf(stderr, "LEFT TYPE: %s\n", debug_ast_node_type_name(left->type));
+            fprintf(stderr, "EXPRESSION FUNCTION CALL\n");
+
+            // create a function call node
+            struct AstNode* node = malloc(sizeof(struct AstNode));
+            node->type = EXPRESSION_FUNCTION_CALL;
+            struct FunctionCallNode* function_call_node = malloc(sizeof(struct FunctionCallNode));
+            memset(function_call_node, 0, sizeof(struct FunctionCallNode));
+
+            token = expect_token(IDENT);
+            function_call_node->name = token->data;
+
+            expect_token(LPAREN);
+
+            function_call_node->argument_capacity = 4;
+            function_call_node->arguments = malloc(4 * sizeof(struct AstNode*));
+            function_call_node->argument_count = 1;
+            function_call_node->arguments[0] = left;
+
+            while (peek_next_token()->type != RPAREN) {
+                struct AstNode* argument = get_expression(1);
+                add_argument(function_call_node, argument);
+                if (peek_next_token()->type != RPAREN) {
+                    expect_token(COMMA);
+                }
+            }
+
+            expect_token(RPAREN);
+
+            node->node = function_call_node;
+            left = node;
+        }
         else {
             //printf("%d", precedence);
 
@@ -338,6 +358,7 @@ struct AstNode* get_expression(int min_precedence) {
         }
 
     }
+    fprintf(stderr, "LEFT NODE TYPE: %s\n", debug_ast_node_type_name(left->type));
     return left;
 }
 
@@ -361,7 +382,31 @@ struct AstNode* get_statement() {
 
     struct Token* token = get_next_token();
 
-    if (token->type == LET || token->type == CONST) {
+    if (token->type == LET || token->type == CONST) { // TODO: maybe rename this to enumerate instead of const
+        if (peek_next_token()->type == LBRACE) {
+            consume_next_token();
+
+            int const_value = 0; // we are setting the value incrementally starting from 0
+
+            while (peek_next_token()->type != RBRACE) {
+                token = expect_token(IDENT);
+
+                int* value = malloc(sizeof(int));
+                *value = const_value;
+
+                add_global_variable(global_scope, token->data, value, INT_VARIABLE);
+                fprintf(stderr, "Added global variable %s with value %d\n", (char*)token->data, *value);
+                const_value++;
+
+                if (peek_next_token()->type != RBRACE) {
+                    expect_token(COMMA);
+                }
+            }
+            expect_token(RBRACE);
+            expect_token(SEMICOLON);
+            node->type = STATEMENT_NONE;
+            return node;
+        }
         node->type = STATEMENT_LET;
 
         struct AssignNode* let_node = malloc(sizeof(struct AssignNode));
@@ -616,6 +661,9 @@ const char* debug_ast_node_type_name(enum AstNodeType type) {
     }
     else if (type == EXPRESSION_ARROW) {
         return "arrow";
+    }
+    else if (type == EXPRESSION_INDEX) {
+        return "index expression";
     }
     else {
         fprintf(stderr, "Unknown expression type %d\n", type);

@@ -7,7 +7,7 @@
 struct GlobalScope* global_scope = NULL;
 
 void add_global_variable(struct GlobalScope* global_scope, const char* name, void* value, enum VariableType type) {
-    fprintf(stderr, "Adding global variable %s\n", name);
+    //fprintf(stderr, "Adding global variable %s\n", name);
     if (global_scope->array_count == global_scope->array_capacity) {
         global_scope->array_capacity *= 2;
         if (global_scope->array_capacity == 0) {
@@ -88,6 +88,9 @@ int get_size(enum VariableType type) {
         return get_size(type ^ (1 << 24)); // TODO: remove hard coded 24
     }
     if (is_pointer(type)) {
+        return 8;
+    }
+    if (is_array(type)) {
         return 8;
     }
     if (is_struct(type)) {

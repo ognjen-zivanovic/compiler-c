@@ -5,6 +5,7 @@
 #include "lexer.h"
 
 const char* debug_token_type_name(enum TokenType type) {
+    // this can be an array
     switch (type) {
     case IDENT:
         return "IDENT";
@@ -28,6 +29,8 @@ const char* debug_token_type_name(enum TokenType type) {
         return "BANG";
     case COMMA:
         return "COMMA";
+    case DOT:
+        return "DOT";
     case ARROW:
         return "ARROW";
     case SEMICOLON:
@@ -40,6 +43,10 @@ const char* debug_token_type_name(enum TokenType type) {
         return "LBRACE";
     case RBRACE:
         return "RBRACE";
+    case LBRACKET:
+        return "LBRACKET";
+    case RBRACKET:
+        return "RBRACKET";
     case FUNCTION:
         return "FUNCTION";
     case CONST:
@@ -66,8 +73,12 @@ const char* debug_token_type_name(enum TokenType type) {
         return "NEQ";
     case LT:
         return "LT";
+    case LTE:
+        return "LTE";
     case GT:
         return "GT";
+    case GTE:
+        return "GTE";
     case COLON:
         return "COLON";
     case INT_TYPE:
@@ -257,25 +268,22 @@ void unconsume_token() {
 }
 
 char* read_string() {
-    char* value;
     int size = 0;
-    if (get_next_character() != '"') {
-        lexer_position++;
-        value = malloc(1);
-        value[0] = get_curr_character();
-        lexer_position++;
-        size++;
-        while (get_curr_character() != '"') {
-            value = realloc(value, size + 1);
-            value[size] = get_curr_character();
-            size++;
-            lexer_position++;
+    int capacity = 4;
+    char* value = malloc(capacity);
+    lexer_position++;
+    while (get_curr_character() != '"') {
+        if (size + 2 >= capacity) {
+            capacity *= 2;
+            value = realloc(value, capacity);
         }
+        value[size] = get_curr_character();
+        size++;
+        lexer_position++;
     }
-    value = realloc(value, size + 1);
     value[size] = '\0';
 
-    //printf("LOADED STRING: %s\n", value);
+    //fprintf(stderr, "LOADED STRING: %s\n", value);
     return value;
 }
 // TODO: fix this shit, this code is ass
@@ -450,6 +458,9 @@ void lex_next_token(struct Token* new_token) {
         else if (curr == ',') {
             new_token->type = COMMA;
         }
+        else if (curr == '.') {
+            new_token->type = DOT;
+        }
         else if (curr == '(') {
             new_token->type = LPAREN;
         }
@@ -462,11 +473,31 @@ void lex_next_token(struct Token* new_token) {
         else if (curr == '}') {
             new_token->type = RBRACE;
         }
+        else if (curr == '[') {
+            new_token->type = LBRACKET;
+        }
+        else if (curr == ']') {
+            new_token->type = RBRACKET;
+        }
         else if (curr == '<') {
-            new_token->type = LT;
+            char next = get_next_character();
+            if (next == '=') {
+                new_token->type = LTE;
+                lexer_position++;
+            }
+            else {
+                new_token->type = LT;
+            }
         }
         else if (curr == '>') {
-            new_token->type = GT;
+            char next = get_next_character();
+            if (next == '=') {
+                new_token->type = GTE;
+                lexer_position++;
+            }
+            else {
+                new_token->type = GT;
+            }
         }
         else if (curr == ':') {
             new_token->type = COLON;

@@ -15,7 +15,9 @@ enum AstNodeType {
     EXPRESSION_STRUCT_MEMBER,
     EXPRESSION_CHAR,
     EXPRESSION_NEW,
+    EXPRESSION_INDEX,
     EXPRESSION_ARROW,
+    STATEMENT_NONE,
     STATEMENT_LET,
     STATEMENT_FUNCTION,
     STATEMENT_IF,
@@ -110,6 +112,11 @@ struct UnaryExpressionNode {
 struct ArrowNode {
     struct AstNode* left;
     struct AstNode* member;
+};
+
+struct IndexNode {
+    struct AstNode* left;
+    struct AstNode* index;
 };
 
 struct StructMemberNode {

@@ -14,7 +14,8 @@ struct TextBuffer {
 extern int rsp_offset;
 
 struct TextBuffer* new_text_buffer();
-void add_to_text_buffer(struct TextBuffer* buffer, const char* text);
+void add_to_text_buffer_impl(struct TextBuffer* buffer, const char* text);
+void add_to_text_buffer_impl_debug(struct TextBuffer* buffer, const char* text, const char* file, int line);
 void terminate_buffer(struct TextBuffer* buffer);
 
 enum VariableType compile_expression_into_register(struct TextBuffer* text_buffer, struct AstNode* node, struct StackFrame* stack_frame, char reg, enum ExpressionType type);
@@ -38,7 +39,7 @@ void compile_if_jump(struct TextBuffer* text_buffer, struct IfStatementNode* if_
 void compile_if_block(struct TextBuffer* text_buffer, struct AstBlock* if_block, struct StackFrame* stack_frame, int index);
 
 void compile_function(struct FunctionNode* function_node, struct StackFrame* stack_frame);
-enum VariableType compile_function_call(struct FunctionCallNode* function_call_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame);
+enum VariableType compile_function_call(struct FunctionCallNode* function_call_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, char reg, enum ExpressionType type);
 
 void compile_return(struct ReturnNode* return_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame);
 

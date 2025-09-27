@@ -158,7 +158,7 @@ int main(int argc, char** argv) {
             printf(".quad .%s\n", (char*)global_scope->variables[i].value);
         }
         else if (global_scope->variables[i].type == INT_VARIABLE) {
-            printf(".quad %ld\n", (long)global_scope->variables[i].value);
+            printf(".quad %ld\n", *(int*)global_scope->variables[i].value);
         }
         else if (global_scope->variables[i].type == CHAR_VARIABLE) {
             printf(".byte \'%s\'\n", (char*)global_scope->variables[i].value);

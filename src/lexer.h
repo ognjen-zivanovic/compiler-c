@@ -17,6 +17,7 @@ enum TokenType {
     BANG,
 
     COMMA,
+    DOT,
     SEMICOLON,
     COLON,
 
@@ -26,6 +27,8 @@ enum TokenType {
     RPAREN,
     LBRACE,
     RBRACE,
+    LBRACKET,
+    RBRACKET,
 
     IF,
     ELSE,
@@ -37,7 +40,9 @@ enum TokenType {
     EQ,
     NEQ,
     LT,
+    LTE,
     GT,
+    GTE,
 
     LOGICAL_AND,
     LOGICAL_OR,
