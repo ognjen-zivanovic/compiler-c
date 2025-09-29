@@ -8,15 +8,50 @@
 //#define add_to_text_buffer(buffer, text) add_to_text_buffer_impl(buffer, text)
 
 
+char arena[128];
+const int arena_size = 128;
 int rsp_offset = 0;
+
+int align_stack(struct TextBuffer* text_buffer, int offset) {
+    int alignment_offset = (((offset) % 16 + 16) % 16);
+
+    if (alignment_offset != 0) {
+        snprintf(arena, arena_size, "\tsubq $%d, %%rsp\n", alignment_offset);
+        add_to_text_buffer(text_buffer, arena);
+        rsp_offset -= alignment_offset;
+    }
+    return alignment_offset;
+}
+
+void dealign_stack(struct TextBuffer* text_buffer, int offset) {
+    if (offset != 0) {
+        snprintf(arena, arena_size, "\taddq $%d, %%rsp\n", offset);
+        add_to_text_buffer(text_buffer, arena);
+        rsp_offset += offset;
+    }
+}
+
+void print_stack_frame_size(struct TextBuffer* text_buffer, struct StackFrame* stack_frame) {
+    int stack_frame_size = -stack_frame->stack_size; // this is the entire stack size, not just the block size,  TODO: fix this, add total_stack_size and local_stack_size
+    if (stack_frame_size > 0) {
+        stack_frame_size = (stack_frame_size + 15) & ~15;
+        snprintf(arena, arena_size, "\tsubq $%d, %%rsp\n", stack_frame_size);
+        if (text_buffer) {
+            add_to_text_buffer(text_buffer, arena);
+        }
+        else {
+            printf("%s", arena);
+        }
+        // rsp_offset -= stack_frame_size; this line should not be needed because we are aligning it to 16 bytes already
+    }
+}
+
 static int label_index = 0;
 int get_label_index() {
     label_index++;
     return label_index;
 }
 
-char arena[128];
-const int arena_size = 128;
 
 enum VariableType compile_expression_into_register(struct TextBuffer* text_buffer, struct AstNode* node, struct StackFrame* stack_frame, char reg, enum ExpressionType type) {
     if (node->type == EXPRESSION_INT) {
@@ -87,14 +122,14 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
     }
     else if (node->type == EXPRESSION_BINARY) {
         if (type == LVALUE) fprintf(stderr, "Binary expression is not allowed as lvalue\n");
-        enum VariableType expression_type = compile_binary_expression(text_buffer,(struct BinaryExpressionNode*)node->node, stack_frame);
+        enum VariableType expression_type = compile_binary_expression(text_buffer, node, stack_frame);
         const char* register_name = get_register_for_type(reg, expression_type);
         snprintf(arena, arena_size, "\tmov%c %s, %s\n", get_word_size(get_size(expression_type)), get_register_for_type('a', expression_type),register_name);
         add_to_text_buffer(text_buffer, arena);
         return expression_type;
     }
     else if (node->type == EXPRESSION_UNARY) {
-        enum VariableType expression_type = compile_unary_expression(text_buffer,(struct UnaryExpressionNode*)node->node, stack_frame, type);
+        enum VariableType expression_type = compile_unary_expression(text_buffer, node, stack_frame, type);
         const char* register_name = get_register_for_type(reg, expression_type);
         snprintf(arena, arena_size, "\tmov%c %s, %s\n", get_word_size(get_size(expression_type)), get_register_for_type('a', expression_type),register_name);
         add_to_text_buffer(text_buffer, arena);
@@ -119,8 +154,7 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
         return global_variable->type;
     }
     else if (node->type == EXPRESSION_FUNCTION_CALL) {
-        struct FunctionCallNode* function_call_node = (struct FunctionCallNode*)node->node;
-        enum VariableType return_type = compile_function_call(function_call_node, text_buffer, stack_frame, reg, type);
+        enum VariableType return_type = compile_function_call(node, text_buffer, stack_frame, reg, type);
         if (return_type == VOID) {
             fprintf(stderr, "Can't assign to void\n");
             exit(1);
@@ -131,9 +165,8 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
         if (type == LVALUE) fprintf(stderr, "New is not allowed as lvalue\n");
         struct NewNode* new_node = (struct NewNode*)node->node;
         enum VariableType type = new_node->type;
-        fprintf(stderr, "Type of new is %s\n", debug_variable_type_name(type));
-        fprintf(stderr, "STACK ALIGNMENT IS: %d\n", rsp_offset);
-        // TODO TODO TODO: align the stack
+        int alignment_offset = align_stack(text_buffer, rsp_offset);
+
         if (is_pointer(type)) {
             enum VariableType element_type = dereference_type(type); // TODO: find better name
             snprintf(arena, arena_size, "\tmovq $%d, %%rdi\n", get_size(element_type));
@@ -151,7 +184,7 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
 
             // at rax + 0 is pointer to array, rax + 8 is size, rax + 12 is capacity
             // set capacity to 4, size to 0, then call malloc
-            enum VariableType element_type = dereference_type(type);
+            enum VariableType element_type = dereference_type(dereference_type(type)); // because arrays are like type**;
             int base_capacity = 4;
             snprintf(arena, arena_size, "\tmovq %%rax, %%rbx\n");
             add_to_text_buffer(text_buffer, arena);
@@ -169,6 +202,7 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
             snprintf(arena, arena_size, "\tmovq %%rbx, %s\n", get_register_for_type(reg, type));
             add_to_text_buffer(text_buffer, arena);
         }
+        dealign_stack(text_buffer, alignment_offset);
         return type;
     }
     else if (node->type == EXPRESSION_ARROW) {
@@ -179,9 +213,7 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
             fprintf(stderr, "Expected pointer type, got %s\n", debug_variable_type_name(left_type));
             exit(1);
         }
-        fprintf(stderr, "LEFT TYPE: %s\n", debug_variable_type_name(left_type));
         left_type = dereference_type(left_type);
-        fprintf(stderr, "LEFT TYPE after dereference: %s\n", debug_variable_type_name(left_type));
         if (!(!is_pointer(left_type) && !is_array(left_type) && is_struct(left_type))) {
             fprintf(stderr, "Expected struct type, got %s\n", debug_variable_type_name(left_type));
             exit(1);
@@ -203,7 +235,6 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
         return member_type;
     }
     else if (node->type == EXPRESSION_INDEX) {
-        fprintf(stderr, "INDEX EXPRESSION\n");
         struct IndexNode* index_node = (struct IndexNode*)node->node;
         enum VariableType left_type = compile_expression_into_register(text_buffer, index_node->left, stack_frame, 'a', RVALUE);
         //const char* pointer_register_name = get_register_for_type('a', left_type);
@@ -218,7 +249,6 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
         add_to_text_buffer(text_buffer, "\tpushq %rax\n");
         rsp_offset -= 8;
         enum VariableType index_type = compile_expression_into_register(text_buffer, index_node->index, stack_frame, 'd', RVALUE);
-        fprintf(stderr, "INDEX TYPE: %s\n", debug_variable_type_name(index_type));
         if (index_type != INT_VARIABLE) {
             fprintf(stderr, "Expected int type, got %s\n", debug_variable_type_name(index_type));
             exit(1);
@@ -226,7 +256,7 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
         add_to_text_buffer(text_buffer, "\tpopq %rax\n");
         rsp_offset += 8;
 
-        enum VariableType element_type = (is_array(left_type) == true) ? dereference_type(left_type) : CHAR_VARIABLE;
+        enum VariableType element_type = (is_array(left_type) == true) ? dereference_type(dereference_type(left_type)) : CHAR_VARIABLE;
         // now string pointer is in rax, index is in rdx
 
         snprintf(arena, arena_size, "\tleaq (%%rax,%%rdx,%d), %%rax\n", get_size(element_type));
@@ -241,7 +271,6 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
             snprintf(arena, arena_size, "\tmovq %%rax, %s\n", get_register_for_type(reg, element_type));
             add_to_text_buffer(text_buffer, arena);
         }
-        fprintf(stderr, "RETURNING TYPE: %s\n", debug_variable_type_name(element_type));
         return element_type;
     }
 
@@ -249,17 +278,22 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
     return VOID;
 }
 
-enum VariableType compile_unary_expression(struct TextBuffer* text_buffer, struct UnaryExpressionNode* unary_expression_node, struct StackFrame* stack_frame, enum ExpressionType type) {
-    enum VariableType value_type = compile_expression_into_register(text_buffer, unary_expression_node->value, stack_frame, 'a', RVALUE);
+enum VariableType compile_unary_expression(struct TextBuffer* text_buffer, struct AstNode* node, struct StackFrame* stack_frame, enum ExpressionType type) {
+    struct UnaryExpressionNode* unary_expression_node = (struct UnaryExpressionNode*)node->node;
+    enum VariableType value_type = compile_expression_into_register(text_buffer, unary_expression_node->value, stack_frame, 'a', (unary_expression_node->unary_expression_type == AT) ? LVALUE : RVALUE);
     const char* pointer_register_name = get_register_for_type('a', value_type);
 
 
     if (unary_expression_node->unary_expression_type == ASTERISK && type == RVALUE) {
-        if (!is_pointer(value_type)) {
-            fprintf(stderr, "Unary * must have a pointer as a type\n");
+        if (!is_pointer(value_type) && !is_array(value_type)) {
+            fprintf(stderr, "Unary * must have a pointer or an array as a type\n");
         }
         value_type = dereference_type(value_type);
     }
+
+    fprintf(stderr, "Unary expression type is %s\n", debug_token_type_name(unary_expression_node->unary_expression_type));
+    fprintf(stderr, "Variable type is %s\n", debug_variable_type_name(value_type));
+
     const char* register_name = get_register_for_type('a', value_type);
     char word_size = get_word_size(get_size(value_type));
 
@@ -282,6 +316,13 @@ enum VariableType compile_unary_expression(struct TextBuffer* text_buffer, struc
         }
         add_to_text_buffer(text_buffer, arena);
         break;
+    case AT:
+        // do nothing, because we compiled the expression as lvalue, so pointer should already be in the correct register
+        break;
+    case BANG:
+        snprintf(arena, arena_size, "\ttestb %s, %s\n\tsetz %%al\n", register_name, register_name);
+        add_to_text_buffer(text_buffer, arena);
+        break;
     default:
         fprintf(stderr, "Unknown unary expression type %s\n", debug_token_type_name(unary_expression_node->unary_expression_type));
         exit(1);
@@ -295,12 +336,7 @@ enum VariableType compile_unary_expression(struct TextBuffer* text_buffer, struc
 void compile_string_into_builder(struct TextBuffer* text_buffer) {
     int index = get_label_index();
 
-    int alignment_offset = ((rsp_offset % 16) + 16) % 16;
-    if (alignment_offset != 0) {
-        snprintf(arena, arena_size, "\tsubq $%d, %%rsp\n", alignment_offset);
-        add_to_text_buffer(text_buffer, arena);
-        rsp_offset -= alignment_offset;
-    }
+    int alignment_offset = align_stack(text_buffer, rsp_offset);
     // get input length into %rbx
     add_to_text_buffer(text_buffer, "\tmovq %r12, %rdi\n");
     add_to_text_buffer(text_buffer, "\tcall strlen\n");
@@ -340,21 +376,17 @@ void compile_string_into_builder(struct TextBuffer* text_buffer) {
     add_to_text_buffer(text_buffer, "\tcall memcpy\n");
     add_to_text_buffer(text_buffer, "\tmovb $0, (%r15,%r14)\n");  // NUL
 
-    if (alignment_offset != 0) {
-        snprintf(arena, arena_size, "\taddq $%d, %%rsp\n", alignment_offset);
-        add_to_text_buffer(text_buffer, arena);
-        rsp_offset += alignment_offset;
-    }
+    dealign_stack(text_buffer, alignment_offset);
 }
 
-enum VariableType compile_binary_expression(struct TextBuffer* text_buffer, struct BinaryExpressionNode* binary_expression_node, struct StackFrame* stack_frame) {
+enum VariableType compile_binary_expression(struct TextBuffer* text_buffer, struct AstNode* node, struct StackFrame* stack_frame) {
+    struct BinaryExpressionNode* binary_expression_node = (struct BinaryExpressionNode*)node->node;
     enum TokenType operator = binary_expression_node->binary_expression_type;
     enum AstNodeType right_expression_type = binary_expression_node->right->type;
     //enum AstNodeType left_expression_type = binary_expression_node->left->type;
     bool preserve_rax = right_expression_type == EXPRESSION_BINARY || right_expression_type == EXPRESSION_FUNCTION_CALL || right_expression_type == EXPRESSION_ARROW || right_expression_type == EXPRESSION_UNARY || right_expression_type == EXPRESSION_INDEX;
 
     enum VariableType left_type = compile_expression_into_register(text_buffer, binary_expression_node->left, stack_frame, 'a', RVALUE);
-    fprintf(stderr, "RECEIVED LEFT TYPE: %s\n", debug_variable_type_name(left_type));
 
 
     // we push the whole rax register, because we dont know how big the right expression is, but its guaranteed (by me) to fit in rax
@@ -374,7 +406,7 @@ enum VariableType compile_binary_expression(struct TextBuffer* text_buffer, stru
     // when adding strings, at this point we have the pointer to left string in rax, and the pointer to right string in rdx
     if (operator == PLUS
             && (left_type == STRING_VARIABLE || left_type == STRING_LITERAL_VARIABLE)
-            && (right_type == STRING_VARIABLE || right_type == STRING_LITERAL_VARIABLE)) {
+            && (right_type == STRING_VARIABLE || right_type == STRING_LITERAL_VARIABLE || right_type == STRING_BUILDER_VARIABLE)) {
         // push them both on the stack
         add_to_text_buffer(text_buffer, "\tpushq %rdx\n");
         rsp_offset -= 8;
@@ -398,8 +430,7 @@ enum VariableType compile_binary_expression(struct TextBuffer* text_buffer, stru
 
         return STRING_BUILDER_VARIABLE;
     }
-
-    if (operator == PLUS && left_type == STRING_BUILDER_VARIABLE && (right_type == STRING_VARIABLE || right_type == STRING_LITERAL_VARIABLE)) {
+    else if (operator == PLUS && left_type == STRING_BUILDER_VARIABLE && (right_type == STRING_VARIABLE || right_type == STRING_LITERAL_VARIABLE || right_type == STRING_BUILDER_VARIABLE)) {
         add_to_text_buffer(text_buffer, "\tmovq %rdx, %r12\n");
         compile_string_into_builder(text_buffer);
 
@@ -407,17 +438,71 @@ enum VariableType compile_binary_expression(struct TextBuffer* text_buffer, stru
         add_to_text_buffer(text_buffer, "\tmovq %r15, %rax\n");
         return STRING_BUILDER_VARIABLE;
     }
+    else if ((operator == EQ || operator == NEQ) && 
+        (left_type == STRING_VARIABLE || left_type == STRING_LITERAL_VARIABLE || left_type == STRING_BUILDER_VARIABLE) &&
+        (right_type == STRING_VARIABLE || right_type == STRING_LITERAL_VARIABLE || right_type == STRING_BUILDER_VARIABLE)) {
+        // pointer to left string is in rax, pointer to right string is in rdx
+        // use strcmp 
+        // move rax to rdi, and rdx to rsi
+        add_to_text_buffer(text_buffer, "\tmovq %rax, %rdi\n");
+        add_to_text_buffer(text_buffer, "\tmovq %rdx, %rsi\n");
+        // call strcmp
 
-    left_type = left_type & (~(1 << 24));
-    right_type = right_type & (~(1 << 24));
+        // do i need to align the stack, probably
+        int alignment_offset = align_stack(text_buffer, rsp_offset);
+        add_to_text_buffer(text_buffer, "\tcall strcmp\n");
+        add_to_text_buffer(text_buffer, "\tcmpq $0, %rax\n");
+        if (operator == EQ) {
+            add_to_text_buffer(text_buffer, "\tsete %al\n");
+        }
+        else if (operator == NEQ) {
+            add_to_text_buffer(text_buffer, "\tsetne %al\n");
+        }
+        else {
+            fprintf(stderr, "Unknown operator to compare 2 strings %d\n", operator);
+            exit(1);
+        }
+
+        dealign_stack(text_buffer, alignment_offset);
+        return BOOL_VARIABLE;
+    }
+
+    left_type = get_underlying_type(left_type);
+    right_type = get_underlying_type(right_type);
     fprintf(stderr, "Left node type is %s\n", debug_ast_node_type_name(binary_expression_node->left->type));
     fprintf(stderr, "Right node type is %s\n", debug_ast_node_type_name(binary_expression_node->right->type));
     fprintf(stderr, "Left type is %s\n", debug_variable_type_name(left_type));
     fprintf(stderr, "Right type is %s\n", debug_variable_type_name(right_type));
     if (left_type != right_type) {
         // TODO: implement implicit conversions
-        fprintf(stderr, "Implicit conversion not implemented\n");
-        exit(1);
+        if ((left_type == CHAR_VARIABLE || left_type == INT_VARIABLE || left_type == LONG_VARIABLE) &&
+            (right_type == CHAR_VARIABLE || right_type == INT_VARIABLE || right_type == LONG_VARIABLE)) {
+            int left_size = get_size(left_type);
+            int right_size = get_size(right_type);
+
+            if (left_size < right_size) {
+                const char* source_register = get_register_for_type('a', left_type);
+                const char* destination_register = get_register_for_type('a', right_type);
+                fprintf(stderr, "Implicit conversion from %s to %s\n", debug_variable_type_name(left_type), debug_variable_type_name(right_type));
+                snprintf(arena, arena_size, "\tmovs%c%c %s, %s\n", get_word_size(left_size), get_word_size(right_size), source_register, destination_register);
+                add_to_text_buffer(text_buffer, arena);
+                left_type = right_type;
+            }
+            else if (right_size < left_size) {
+                const char* source_register = get_register_for_type('d', right_type);
+                const char* destination_register = get_register_for_type('d', left_type);
+                fprintf(stderr, "Implicit conversion from %s to %s\n", debug_variable_type_name(right_type), debug_variable_type_name(left_type));
+                snprintf(arena, arena_size, "\tmovs%c%c %s, %s\n", get_word_size(right_size), get_word_size(left_size), source_register, destination_register);
+                add_to_text_buffer(text_buffer, arena);
+                right_type = left_type;
+            }
+        }
+        else {
+            fprintf(stderr, "Implicit conversion of non numeric types not implemented\n");
+            int* a = NULL;
+            *a = 5;
+            exit(1);
+        }
     }
 
     // TODO: guarantee that after this point both types are equal
@@ -505,7 +590,6 @@ enum VariableType compile_binary_expression(struct TextBuffer* text_buffer, stru
     case BITWISE_AND:
     case BITWISE_OR:
     case BITWISE_XOR:
-        fprintf(stderr, "RETURNING TYPE FROM BINARY EXPRESSION: %s\n", debug_variable_type_name(left_type));
         return left_type;
     case LT:
     case LTE:
@@ -535,7 +619,7 @@ struct TextBuffer* new_text_buffer() {
 
 void add_to_text_buffer_impl(struct TextBuffer* buffer, const char* text) {
     int text_length = strlen(text);
-    if (buffer->buffer_size + text_length + 1 >= buffer->buffer_capacity) { // +1 for null terminator
+    while (buffer->buffer_size + text_length + 1 >= buffer->buffer_capacity) { // +1 for null terminator
         buffer->buffer_capacity *= 2;
         if (buffer->buffer_capacity == 0) {
             buffer->buffer_capacity = 1;
@@ -569,27 +653,27 @@ void terminate_buffer(struct TextBuffer* buffer) {
 }
 
 
-void put_qword_on_stack(struct TextBuffer* text_buffer, uint64_t value, int offset) {
-    snprintf(arena, arena_size, "\tmovq $%ld, %d(%%rbp)\n", value, offset);
-    add_to_text_buffer(text_buffer, arena);
-}
+// void put_qword_on_stack(struct TextBuffer* text_buffer, uint64_t value, int offset) {
+//     snprintf(arena, arena_size, "\tmovq $%ld, %d(%%rbp)\n", value, offset);
+//     add_to_text_buffer(text_buffer, arena);
+// }
 
-void put_lword_on_stack(struct TextBuffer* text_buffer, uint32_t value, int offset) {
-    snprintf(arena, arena_size, "\tmovl $%d, %d(%%rbp)\n", value, offset);
-    add_to_text_buffer(text_buffer, arena);
-}
+// void put_lword_on_stack(struct TextBuffer* text_buffer, uint32_t value, int offset) {
+//     snprintf(arena, arena_size, "\tmovl $%d, %d(%%rbp)\n", value, offset);
+//     add_to_text_buffer(text_buffer, arena);
+// }
 
-void put_byte_on_stack(struct TextBuffer* text_buffer, uint8_t value, int offset) {
-    snprintf(arena, arena_size, "\tmovb $%d, %d(%%rbp)\n", value, offset);
-    add_to_text_buffer(text_buffer, arena);
-}
+// void put_byte_on_stack(struct TextBuffer* text_buffer, uint8_t value, int offset) {
+//     snprintf(arena, arena_size, "\tmovb $%d, %d(%%rbp)\n", value, offset);
+//     add_to_text_buffer(text_buffer, arena);
+// }
 
-void put_register_on_stack(struct TextBuffer* text_buffer, char reg, enum VariableType type, int offset) {
-    const char* register_name = get_register_for_type(reg, type);
-    char word_size = get_word_size(get_size(type));
-    snprintf(arena, arena_size, "\tmov%c %s, %d(%%rbp)\n", word_size, register_name, offset);
-    add_to_text_buffer(text_buffer, arena);
-}
+// void put_register_on_stack(struct TextBuffer* text_buffer, char reg, enum VariableType type, int offset) {
+//     const char* register_name = get_register_for_type(reg, type);
+//     char word_size = get_word_size(get_size(type));
+//     snprintf(arena, arena_size, "\tmov%c %s, %d(%%rbp)\n", word_size, register_name, offset);
+//     add_to_text_buffer(text_buffer, arena);
+// }
 
 void put_qword_on_heap(struct TextBuffer* text_buffer, uint64_t value, int offset) {
     snprintf(arena, arena_size, "\tmovq %d(%%rbp), %%rdx\n\tmovq $%ld, (%%rdx)\n", offset, value);
@@ -639,7 +723,8 @@ const char* get_register_for_size(char reg, int size) {
 
 // TODO: create a get_expression_value_constexpr for global variables
 
-void compile_assign(struct TextBuffer* text_buffer, struct AssignNode* assign_node, struct StackFrame* stack_frame, enum AstNodeType type) {
+void compile_assign(struct TextBuffer* text_buffer, struct AstNode* node, struct StackFrame* stack_frame, enum AstNodeType type) {
+    struct AssignNode* assign_node = (struct AssignNode*)node->node;
     const char* name = assign_node->name;
     //int value_of_int_literal = 0;
 
@@ -647,7 +732,7 @@ void compile_assign(struct TextBuffer* text_buffer, struct AssignNode* assign_no
     if (text_buffer) {
         if (type == STATEMENT_ASSIGN) {
             variable_type = compile_expression_into_register(text_buffer, assign_node->lvalue, stack_frame, 'a', LVALUE);
-            fprintf(stderr, "Just for fun, type of lvalue is %s\n", debug_variable_type_name(variable_type));
+            //fprintf(stderr, "Just for fun, type of lvalue is %s\n", debug_variable_type_name(variable_type));
             // how pointer is in rax
             // safest way to do this is to push it on the stack
             // then pop it into rax
@@ -658,99 +743,116 @@ void compile_assign(struct TextBuffer* text_buffer, struct AssignNode* assign_no
         }
     }
 
+    if (assign_node->rvalue) {
+        enum VariableType expression_type;
+        // TODO: get the return type of the expression, store it here, and at the end of the function add to stack, and check if the type matches the variable we are trying to assign to
+        enum AstNodeType rvalue_type = assign_node->rvalue->type;
+        if (rvalue_type == EXPRESSION_INT) {
+            expression_type = INT_VARIABLE;
 
-    enum VariableType expression_type;
-    // TODO: get the return type of the expression, store it here, and at the end of the function add to stack, and check if the type matches the variable we are trying to assign to
-    if (assign_node->rvalue->type == EXPRESSION_INT) {
-        expression_type = INT_VARIABLE;
-
-        struct IntNode* int_node = (struct IntNode*)assign_node->rvalue->node;
-        //value_of_int_literal = int_node->value;
-        if (text_buffer) {
-            snprintf(arena, arena_size, "\tmovl $%d, %%eax\n", int_node->value);// TODO: this is not very performant
-            add_to_text_buffer(text_buffer, arena);
-        }
-        else {
-            if (assign_node->is_const) {
-                expression_type = to_const(expression_type);
+            struct IntNode* int_node = (struct IntNode*)assign_node->rvalue->node;
+            //value_of_int_literal = int_node->value;
+            if (text_buffer) {
+                snprintf(arena, arena_size, "\tmovl $%d, %%eax\n", int_node->value);// TODO: this is not very performant
+                add_to_text_buffer(text_buffer, arena);
             }
-            add_global_variable(global_scope, name, (void*)&int_node->value, expression_type);
+            else {
+                if (assign_node->is_const) {
+                    expression_type = to_const(expression_type);
+                }
+                add_global_variable(global_scope, name, (void*)&int_node->value, expression_type);
+            }
         }
-    }
-    else if (assign_node->rvalue->type == EXPRESSION_BINARY) {
-        expression_type = compile_binary_expression(text_buffer, (struct BinaryExpressionNode*)assign_node->rvalue->node, stack_frame);
-    }
-    else if (assign_node->rvalue->type == EXPRESSION_VARIABLE) {
-        expression_type = compile_expression_into_register(text_buffer, assign_node->rvalue, stack_frame, 'a', RVALUE);
-    }
-    else if (assign_node->rvalue->type == EXPRESSION_INDEX) {
-        expression_type = compile_expression_into_register(text_buffer, assign_node->rvalue, stack_frame, 'a', RVALUE);
-    }
-    else if (assign_node->rvalue->type == EXPRESSION_FUNCTION_CALL) {
-        struct FunctionCallNode* function_call_node = (struct FunctionCallNode*)assign_node->rvalue->node;
-        enum VariableType return_type = compile_function_call(function_call_node, text_buffer, stack_frame, 'a', RVALUE);
-        if (return_type == VOID) {
-            fprintf(stderr, "Can't assign to void\n");
-            exit(1);
+        else if (rvalue_type == EXPRESSION_BINARY) {
+            expression_type = compile_binary_expression(text_buffer, assign_node->rvalue, stack_frame);
         }
-        expression_type = return_type;
-    }
-    else if (assign_node->rvalue->type == EXPRESSION_STRING_LITERAL) {
-        expression_type = STRING_VARIABLE;
+        else if (rvalue_type == EXPRESSION_UNARY) {
+            expression_type = compile_unary_expression(text_buffer, assign_node->rvalue, stack_frame, RVALUE);
+        }
+        else if (rvalue_type == EXPRESSION_VARIABLE) {
+            expression_type = compile_expression_into_register(text_buffer, assign_node->rvalue, stack_frame, 'a', RVALUE);
+        }
+        else if (rvalue_type == EXPRESSION_INDEX) {
+            expression_type = compile_expression_into_register(text_buffer, assign_node->rvalue, stack_frame, 'a', RVALUE);
+        }
+        else if (rvalue_type == EXPRESSION_FUNCTION_CALL) {
+            enum VariableType return_type = compile_function_call(assign_node->rvalue, text_buffer, stack_frame, 'a', RVALUE);
+            if (return_type == VOID) {
+                fprintf(stderr, "Can't assign to void\n");
+                exit(1);
+            }
+            expression_type = return_type;
+        }
+        else if (rvalue_type == EXPRESSION_STRING_LITERAL) {
+            expression_type = STRING_VARIABLE;
 
-        struct StringLiteralNode* string_node = (struct StringLiteralNode*)assign_node->rvalue->node;
-        struct GlobalVariable* global_variable = get_global_variable(global_scope, string_node->name);
+            struct StringLiteralNode* string_node = (struct StringLiteralNode*)assign_node->rvalue->node;
+            struct GlobalVariable* global_variable = get_global_variable(global_scope, string_node->name);
 
-        if (text_buffer) {
-            snprintf(arena, arena_size, "\tleaq .%s(%%rip), %%rax\n", global_variable->name);
+            if (text_buffer) {
+                snprintf(arena, arena_size, "\tleaq .%s(%%rip), %%rax\n", global_variable->name);
+                add_to_text_buffer(text_buffer, arena);
+            }
+            else {
+                //if (assign_node->is_const) expression_type = to_const(expression_type);
+                add_global_variable(global_scope, name, (void*)global_variable->name, expression_type);
+            }
+        }
+        else if (rvalue_type == EXPRESSION_CHAR) {
+            struct CharNode* char_node = (struct CharNode*)assign_node->rvalue->node;
+            struct GlobalVariable* global_variable = get_global_variable(global_scope, char_node->name);
+            expression_type = CHAR_VARIABLE;
+            if (text_buffer) {
+                snprintf(arena, arena_size, "\tmovb .%s, %%al\n", global_variable->name);
+                add_to_text_buffer(text_buffer, arena);
+            }
+            else {
+                global_variable->name = name;
+                //if (assign_node->is_const) expression_type = to_const(expression_type);
+                //global_variable->type = expression_type; // TODO: maybe put this in if statement
+            }
+        }
+        else if (rvalue_type == EXPRESSION_NEW) {
+            expression_type = compile_expression_into_register(text_buffer, assign_node->rvalue, stack_frame, 'a', RVALUE);
+        }
+
+        // now in rax should be the value of the expression
+        // and the last thing on the stack should be the pointer to the variable
+        // so we can just pop it into rbx and then mov the value into the variable
+        if (text_buffer && type == STATEMENT_ASSIGN) {
+            variable_type = dereference_type(variable_type);
+            snprintf(arena, arena_size, "\tpopq %%rbx\n");
+            rsp_offset += 8;
+            add_to_text_buffer(text_buffer, arena);
+
+            snprintf(arena, arena_size, "\tmov%c %s, (%%rbx)\n", get_word_size(get_size(variable_type)), get_register_for_type('a', variable_type));
             add_to_text_buffer(text_buffer, arena);
         }
-        else {
-            //if (assign_node->is_const) expression_type = to_const(expression_type);
-            add_global_variable(global_scope, name, (void*)global_variable->name, expression_type);
-        }
-    }
-    else if (assign_node->rvalue->type == EXPRESSION_CHAR) {
-        struct CharNode* char_node = (struct CharNode*)assign_node->rvalue->node;
-        struct GlobalVariable* global_variable = get_global_variable(global_scope, char_node->name);
-        expression_type = CHAR_VARIABLE;
-        if (text_buffer) {
-            snprintf(arena, arena_size, "\tmovb .%s, %%al\n", global_variable->name);
+        if (text_buffer && type == STATEMENT_LET) {
+            struct StackVariable* variable_node = get_variable(stack_frame, name);
+            if (variable_node) {
+                fprintf(stderr, "Variable %s already declared\n", name);
+                exit(1);
+            }
+            fprintf(stderr, "Creating a variable with let that is named: %s and type: %s\n", name, debug_variable_type_name(expression_type));
+            variable_node = add_variable(stack_frame, name, expression_type, 0);
+            // the value is in rax, or eax...
+            snprintf(arena, arena_size, "\tmov%c %s, %d(%%rbp)\n", get_word_size(get_size(expression_type)), get_register_for_type('a', expression_type), variable_node->offset);
             add_to_text_buffer(text_buffer, arena);
         }
-        else {
-            global_variable->name = name;
-            //if (assign_node->is_const) expression_type = to_const(expression_type);
-            //global_variable->type = expression_type; // TODO: maybe put this in if statement
-        }
     }
-    else if (assign_node->rvalue->type == EXPRESSION_NEW) {
-        expression_type = compile_expression_into_register(text_buffer, assign_node->rvalue, stack_frame, 'a', RVALUE);
-    }
-
-    // now in rax should be the value of the expression
-    // and the last thing on the stack should be the pointer to the variable
-    // so we can just pop it into rbx and then mov the value into the variable
-    if (text_buffer && type == STATEMENT_ASSIGN) {
-        variable_type = dereference_type(variable_type);
-        snprintf(arena, arena_size, "\tpopq %%rbx\n");
-        rsp_offset += 8;
-        add_to_text_buffer(text_buffer, arena);
-
-        snprintf(arena, arena_size, "\tmov%c %s, (%%rbx)\n", get_word_size(get_size(variable_type)), get_register_for_type('a', variable_type));
-        add_to_text_buffer(text_buffer, arena);
-    }
-    if (text_buffer && type == STATEMENT_LET) {
-        struct StackVariable* variable_node = get_variable(stack_frame, name);
-        if (variable_node) {
-            fprintf(stderr, "Variable %s already declared\n", name);
+    else {
+        if (assign_node->type == UNDEFINED_VARIABLE) {
+            fprintf(stderr, "Cannot create/assign to a variable because neither the value nor the type was provided\n");
             exit(1);
         }
-        variable_node = add_variable(stack_frame, name, expression_type, 0);
-        // the value is in rax, or eax...
-        fprintf(stderr, "Creating a variable with let that is named: %s and type: %s\n", name, debug_variable_type_name(expression_type));
-        snprintf(arena, arena_size, "\tmov%c %s, %d(%%rbp)\n", get_word_size(get_size(expression_type)), get_register_for_type('a', expression_type), variable_node->offset);
-        add_to_text_buffer(text_buffer, arena);
+
+
+        int size_of_type = get_size(assign_node->type);
+        void* zeroed_out_value = malloc(size_of_type);
+        memset(zeroed_out_value, 0, size_of_type);
+
+        add_global_variable(global_scope, assign_node->name, (void*)zeroed_out_value, assign_node->type);
     }
 }
 
@@ -776,9 +878,9 @@ const char* get_jump_instruction(enum TokenType binary_expression_type) {
     }
 }
 
-void compile_block(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstBlock* block) {
+void compile_block(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstBlock* block, struct AstNode* curr_func, struct LoopSignature* curr_loop) {
     for (int i = 0; i < block->statement_count; i++) {
-        compile_statement(text_buffer, stack_frame, block->statements[i]);
+        compile_statement(text_buffer, stack_frame, block->statements[i], curr_func, curr_loop);
     }
 }
 
@@ -801,34 +903,31 @@ void compile_if_jump(struct TextBuffer* text_buffer, struct IfStatementNode* if_
 // print out the block stack frame recursively
 void print_stack_frame(struct StackFrame* stack_frame) {
     if (stack_frame) {
-        fprintf(stderr, "STACK FRAME\n");
+        fprintf(stderr, "---------------------------STACK FRAME-----------------------\n");
         fprintf(stderr, "STACK SIZE: %d\n", stack_frame->stack_size);
         fprintf(stderr, "ARRAY COUNT: %d\n", stack_frame->array_count);
         for (int i = 0; i < stack_frame->array_count; i++) {
             fprintf(stderr, "STACK VARIABLE %d: %s\n", i, stack_frame->variables[i].name);
         }
         print_stack_frame(stack_frame->parent);
+        fprintf(stderr, "-----------------------------------------------------\n");
     }
 }
 
-void compile_if_block(struct TextBuffer* text_buffer, struct AstBlock* if_block, struct StackFrame* stack_frame, int index) {
+void compile_if_block(struct TextBuffer* text_buffer, struct AstBlock* if_block, struct StackFrame* stack_frame, int index, struct AstNode* curr_func, struct LoopSignature* curr_loop) {
     struct StackFrame* block_stack_frame = new_stack_frame(stack_frame);
     struct TextBuffer* block_text_buffer = new_text_buffer();
 
-    compile_block(block_text_buffer, block_stack_frame, if_block);
+    compile_block(block_text_buffer, block_stack_frame, if_block, curr_func, curr_loop);
 
     snprintf(arena, arena_size, "\tjmp .L%d_end\n", index);
     add_to_text_buffer(block_text_buffer, arena);
     //fprintf(stderr, "--------\n");
     //print_stack_frame(block_stack_frame);
     //fprintf(stderr, "--------\n");
-    int stack_frame_size = -block_stack_frame->stack_size; // this is the entire stack size, not just the block size
-    if (stack_frame_size > 0) {
-        stack_frame_size = (stack_frame_size + 15) & ~15;
-        snprintf(arena, arena_size, "\tsubq $%d, %%rsp\n", stack_frame_size);
-        add_to_text_buffer(text_buffer, arena);
-        rsp_offset -= stack_frame_size;
-    }
+  
+
+    print_stack_frame_size(text_buffer, block_stack_frame);
     terminate_buffer(block_text_buffer);
     add_to_text_buffer(text_buffer, block_text_buffer->buffer);
 
@@ -842,7 +941,8 @@ void add_label(struct TextBuffer* text_buffer, const char* fstring, int index) {
     add_to_text_buffer(text_buffer, arena);
 }
 
-void compile_if(struct TextBuffer* text_buffer, struct IfStatementNode* if_statement_node, struct StackFrame* stack_frame) {
+void compile_if(struct TextBuffer* text_buffer, struct AstNode* node, struct StackFrame* stack_frame, struct AstNode* curr_func, struct LoopSignature* curr_loop) {
+    struct IfStatementNode* if_statement_node = (struct IfStatementNode*)node->node;
     struct AstNode* conditional_node = if_statement_node->condition;
 
     int index = get_label_index();
@@ -853,7 +953,7 @@ void compile_if(struct TextBuffer* text_buffer, struct IfStatementNode* if_state
     add_to_text_buffer(text_buffer, "\n");
     compile_if_jump(text_buffer, if_statement_node, index, -1);
 
-    compile_if_block(text_buffer, if_statement_node->then_block, stack_frame, index);
+    compile_if_block(text_buffer, if_statement_node->then_block, stack_frame, index, curr_func, curr_loop);
 
     for (int i = 0; i < if_statement_node->else_if_count; i++) {
         struct AstNode* elseif_conditional_node = if_statement_node->else_if_conditions[i];
@@ -867,20 +967,21 @@ void compile_if(struct TextBuffer* text_buffer, struct IfStatementNode* if_state
         add_to_text_buffer(text_buffer, "\n");
         compile_if_jump(text_buffer, if_statement_node, index, i);
 
-        compile_if_block(text_buffer, if_statement_node->else_if_blocks[i], stack_frame, index);
+        compile_if_block(text_buffer, if_statement_node->else_if_blocks[i], stack_frame, index, curr_func, curr_loop);
     }
 
     if (if_statement_node->else_block) {
         add_label(text_buffer, ".L%d_else:\n", index);
 
-        compile_if_block(text_buffer, if_statement_node->else_block, stack_frame, index);
+        compile_if_block(text_buffer, if_statement_node->else_block, stack_frame, index, curr_func, curr_loop);
     }
 
     add_label(text_buffer, ".L%d_end:\n", index);
 }
 
 
-void compile_function(struct FunctionNode* function_node, struct StackFrame* stack_frame) {
+void compile_function(struct AstNode* node, struct StackFrame* stack_frame) {
+    struct FunctionNode* function_node = (struct FunctionNode*)node->node;
     struct StackFrame* function_stack_frame = new_stack_frame(NULL);
     struct TextBuffer* text_buffer = new_text_buffer();
     struct FunctionSignature* function_signature = get_signature(function_registry, function_node->name); // TODO: maybe already store this in FunctionNode
@@ -893,7 +994,7 @@ void compile_function(struct FunctionNode* function_node, struct StackFrame* sta
     }
 
     for (int i = 0; i < function_node->body->statement_count; i++) {
-        compile_statement(text_buffer, function_stack_frame, function_node->body->statements[i]);
+        compile_statement(text_buffer, function_stack_frame, function_node->body->statements[i], node, NULL);
     }
     printf(".globl ");
     printf(name);
@@ -902,23 +1003,17 @@ void compile_function(struct FunctionNode* function_node, struct StackFrame* sta
     printf("%s", ":\n\tpushq %rbp\n\tmovq %rsp, %rbp\n");
     rsp_offset = 0;
 
-    int stack_frame_size = -function_stack_frame->stack_size;
-    if (stack_frame_size > 0) {
-        // make it a multiple of 16
-        stack_frame_size = (stack_frame_size + 15) & ~15;
-        printf("\tsubq $%d, %%rsp\n", stack_frame_size);
-        if (stack_frame_size % 16 != 0) {
-            fprintf(stderr, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n\n\n\n");
-        }
-    }
+    print_stack_frame_size(NULL, function_stack_frame);
     terminate_buffer(text_buffer);
     printf("%s", text_buffer->buffer);
 
-
     printf("\tleave\n");
     printf("\tret\n");
+
+    free(function_stack_frame);
 }
-enum VariableType compile_function_call(struct FunctionCallNode* function_call_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, char reg, enum ExpressionType type) {
+enum VariableType compile_function_call(struct AstNode* node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, char reg, enum ExpressionType type) {
+    struct FunctionCallNode* function_call_node = (struct FunctionCallNode*)node->node;
 
     if (strcmp(function_call_node->name, "len") == 0) {
         if (type == LVALUE) {
@@ -934,20 +1029,10 @@ enum VariableType compile_function_call(struct FunctionCallNode* function_call_n
         if (argument_type == STRING_VARIABLE || argument_type == STRING_LITERAL_VARIABLE || argument_type == STRING_BUILDER_VARIABLE) {
             // string is in rax
             // align stack
-            int alignment_offset = ((rsp_offset % 16) + 16) % 16;
-            if (alignment_offset != 0) {
-                snprintf(arena, arena_size, "\tsubq $%d, %%rsp\n", alignment_offset);
-                add_to_text_buffer(text_buffer, arena);
-                rsp_offset -= alignment_offset;
-            }
-            fprintf(stderr, "stack alignment is %d\n", rsp_offset);
+            int alignment_offset = align_stack(text_buffer, rsp_offset);
             add_to_text_buffer(text_buffer, "\tmovq %rax, %rdi\n");
-            add_to_text_buffer(text_buffer, "\tcall strlen\n"); 
-            if (alignment_offset != 0) {
-                snprintf(arena, arena_size, "\taddq $%d, %%rsp\n", alignment_offset);
-                add_to_text_buffer(text_buffer, arena);
-                rsp_offset += alignment_offset;
-            }
+            add_to_text_buffer(text_buffer, "\tcall strlen\n");
+            dealign_stack(text_buffer, alignment_offset);
 
             snprintf(arena, arena_size, "\tmovl %%eax, %s\n", get_register_for_type(reg, INT_VARIABLE));
             add_to_text_buffer(text_buffer, arena);
@@ -990,8 +1075,7 @@ enum VariableType compile_function_call(struct FunctionCallNode* function_call_n
             exit(1);
         }
 
-        // maybe align the stack 
-        fprintf(stderr, "STACK ALIGNMENT BEFORE APPEND: %d\n", rsp_offset);
+        int alignment_offset = align_stack(text_buffer, rsp_offset);
         // first argument is the pointer to the array object
         // pointer to the array is (%rax)
         // size is 8(%rax)
@@ -1061,6 +1145,7 @@ enum VariableType compile_function_call(struct FunctionCallNode* function_call_n
         }
 
         add_to_text_buffer(text_buffer, "\taddl $1, 8(%r12)\n");
+        dealign_stack(text_buffer, alignment_offset);
         // we return the added element, instead of the array, design choice, because its easier to implement
         return element_type;
     }
@@ -1074,18 +1159,9 @@ enum VariableType compile_function_call(struct FunctionCallNode* function_call_n
         for (int i = 0; i < function_signature->parameter_count; i++) {
             arguments_size += get_size(function_signature->parameters[i].type);
         }
-        int alignment_offset = (((rsp_offset - arguments_size) % 16 + 16) % 16);
 
-        if (alignment_offset != 0) {
-            snprintf(arena, arena_size, "\tsubq $%d, %%rsp\n", alignment_offset);
-            add_to_text_buffer(text_buffer, arena);
-            rsp_offset -= alignment_offset;
-        }
-        // fprintf(stderr, "ALIGNMENT OFFSET: %d\n", alignment_offset);
-        // if ((rsp_offset - arguments_size) % 16 != 0) {
-        //     fprintf(stderr, "%d", rsp_offset - arguments_size);
-        //     fprintf(stderr, "i aligned it wron :( \n\n\n");
-        // }
+        int alignment_offset = align_stack(text_buffer, rsp_offset - arguments_size);
+
         for (int i = 0; i < function_call_node->argument_count; i++) {
             struct AstNode* argument = function_call_node->arguments[i];
             enum VariableType argument_type = compile_expression_into_register(text_buffer, argument, stack_frame, 'a', RVALUE);
@@ -1098,7 +1174,6 @@ enum VariableType compile_function_call(struct FunctionCallNode* function_call_n
             rsp_offset -= size;
         }
         enum VariableType return_type = function_signature->return_type;
-        //fprintf(stderr, "STACK ALIGNMENT BEFORE FUNCTION NAMED %s: %d\n", function_call_node->name, rsp_offset);
         snprintf(arena, arena_size, "\tcall %s\n", function_call_node->name);
         add_to_text_buffer(text_buffer, arena);
         // this will return in rax
@@ -1119,113 +1194,173 @@ enum VariableType compile_function_call(struct FunctionCallNode* function_call_n
             rsp_offset += argument_size;
         }
 
-        if (alignment_offset != 0) {
-            snprintf(arena, arena_size, "\taddq $%d, %%rsp\n", alignment_offset);
-            add_to_text_buffer(text_buffer, arena);
-            rsp_offset += alignment_offset;
-        }
+        dealign_stack(text_buffer, alignment_offset);
         // TODO: guarantee that the return call in function is correct and all paths return a value
         return return_type;
     }
 }
 
-void compile_return(struct ReturnNode* return_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame) {
-    compile_expression_into_register(text_buffer, return_node->value, stack_frame, 'a', RVALUE);
+void compile_return(struct AstNode* node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstNode* curr_func) {
+    struct ReturnNode* return_node = (struct ReturnNode*)node->node;
+    if (!curr_func) {
+        fprintf(stderr, "Return called from outside of a function\n");
+        exit(1);
+    }
+    struct FunctionNode* function_node = (struct FunctionNode*)curr_func->node;
+    struct FunctionSignature* function_signature = get_signature(function_registry, function_node->name);
+    enum VariableType return_type = function_signature->return_type;
+    enum VariableType return_expression_type = compile_expression_into_register(text_buffer, return_node->value, stack_frame, 'a', RVALUE);
+
+    fprintf(stderr, "Expected return type: %s, got %s\n", debug_variable_type_name(return_type), debug_variable_type_name(return_expression_type));
 
     add_to_text_buffer(text_buffer, "\tleave\n");
     add_to_text_buffer(text_buffer, "\tret\n");
 }
 
+void compile_break(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct LoopSignature* curr_loop) {
+    if (!curr_loop) {
+        fprintf(stderr, "Break called from outside of a loop\n");
+        exit(1);
+    }
 
-void compile_while(struct WhileStatementNode* while_statement_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame) {
-    fprintf(stderr, "IM IN WHILE, THIS MESSAGE SHOULD ONLY PRINT ONCE ----------------------------------------------------------------\n");
-    struct StackFrame* while_stack_frame = new_stack_frame(stack_frame);
-    int index = get_label_index();
-    add_label(text_buffer, ".L%d_while_start:\n", index);
-    enum VariableType condition_type = compile_expression_into_register(text_buffer, while_statement_node->condition, while_stack_frame, 'a', RVALUE);
-    add_to_text_buffer(text_buffer, "\tcmp $0, ");
-    add_to_text_buffer(text_buffer, get_register_for_type('a', condition_type));
-    add_to_text_buffer(text_buffer, "\n");
+    if (curr_loop->type == STATEMENT_FOR) {
+        snprintf(arena, arena_size, "\tjmp .L%d_for_end\n", curr_loop->index);
+        add_to_text_buffer(text_buffer, arena);
+    }
+    else if (curr_loop->type == STATEMENT_WHILE) {
+        snprintf(arena, arena_size, "\tjmp .L%d_while_end\n", curr_loop->index);
+        add_to_text_buffer(text_buffer, arena);
+    }
+    else {
+        fprintf(stderr, "Unknown loop type %d\n", curr_loop->type);
+        exit(1);
+    }
 
-    snprintf(arena, arena_size, "\tjz .L%d_while_end\n", index);
-    add_to_text_buffer(text_buffer, arena);
-
-    compile_block(text_buffer, while_stack_frame, while_statement_node->body);
-
-    snprintf(arena, arena_size, "\tjmp .L%d_while_start\n", index);
-    add_to_text_buffer(text_buffer, arena);
-
-    add_label(text_buffer, ".L%d_while_end:\n", index);
 }
 
-void compile_for(struct ForStatementNode* for_statement_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame) {
+void compile_continue(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct LoopSignature* curr_loop) {
+
+
+}
+
+
+void compile_while(struct AstNode* node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstNode* curr_func) {
+    struct WhileStatementNode* while_statement_node = (struct WhileStatementNode*)node->node;
+    struct StackFrame* while_stack_frame = new_stack_frame(stack_frame);
+    struct TextBuffer* while_text_buffer = new_text_buffer();
+    struct LoopSignature* loop_signature = malloc(sizeof(struct LoopSignature));
+
+    int index = get_label_index();
+    loop_signature->type = node->type;
+    loop_signature->index = index;
+
+    add_label(while_text_buffer, ".L%d_while_start:\n", index);
+     
+    enum VariableType condition_type = compile_expression_into_register(while_text_buffer, while_statement_node->condition, while_stack_frame, 'a', RVALUE);
+    snprintf(arena, arena_size, "\tcmp $0, %s\n", get_register_for_type('a', condition_type));
+    add_to_text_buffer(while_text_buffer, arena);
+
+    snprintf(arena, arena_size, "\tjz .L%d_while_end\n", index);
+    add_to_text_buffer(while_text_buffer, arena);
+
+    compile_block(while_text_buffer, while_stack_frame, while_statement_node->body, curr_func, loop_signature);
+
+    snprintf(arena, arena_size, "\tjmp .L%d_while_start\n", index);
+    add_to_text_buffer(while_text_buffer, arena);
+
+    add_label(while_text_buffer, ".L%d_while_end:\n", index);
+
+    print_stack_frame_size(text_buffer, while_stack_frame);
+    terminate_buffer(while_text_buffer);
+    add_to_text_buffer(text_buffer, while_text_buffer->buffer);
+
+    //print_stack_frame(while_stack_frame);
+    
+    free(while_stack_frame);
+    free(while_text_buffer);
+}
+
+void compile_for(struct AstNode* node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstNode* curr_func) {
+    struct ForStatementNode* for_statement_node = (struct ForStatementNode*)node->node;
+
+    struct StackFrame* for_stack_frame = new_stack_frame(stack_frame);
+    struct TextBuffer* for_text_buffer = new_text_buffer();
+
     struct AstNode* init_node = for_statement_node->initializer;
     struct AstNode* condition_node = for_statement_node->condition;
     struct AstNode* increment_node = for_statement_node->increment;
     struct AstBlock* body_block = for_statement_node->body;
-    struct StackFrame* for_stack_frame = new_stack_frame(stack_frame);
 
-    compile_statement(text_buffer, for_stack_frame, init_node);
+    compile_statement(for_text_buffer, for_stack_frame, init_node, curr_func, NULL);
 
     int index = get_label_index();
+    struct LoopSignature* loop_signature = malloc(sizeof(struct LoopSignature));
+    loop_signature->type = node->type;
+    loop_signature->index = index;
 
-    add_label(text_buffer, ".L%d_for_start:\n", index);
-    compile_expression_into_register(text_buffer, condition_node, for_stack_frame, 'a', RVALUE);
-    add_to_text_buffer(text_buffer, "\tcmp $0, ");
-    add_to_text_buffer(text_buffer, get_register_for_type('a', condition_node->type));
-    add_to_text_buffer(text_buffer, "\n");
+    add_label(for_text_buffer, ".L%d_for_start:\n", index);
+    compile_expression_into_register(for_text_buffer, condition_node, for_stack_frame, 'a', RVALUE);
+    add_to_text_buffer(for_text_buffer, "\tcmp $0, ");
+    add_to_text_buffer(for_text_buffer, get_register_for_type('a', condition_node->type));
+    add_to_text_buffer(for_text_buffer, "\n");
 
     snprintf(arena, arena_size, "\tjz .L%d_for_end\n", index);
-    add_to_text_buffer(text_buffer, arena);
+    add_to_text_buffer(for_text_buffer, arena);
 
-    compile_block(text_buffer, for_stack_frame, body_block);
-    compile_statement(text_buffer, for_stack_frame, increment_node);
+    compile_block(for_text_buffer, for_stack_frame, body_block, curr_func, loop_signature);
+    add_label(for_text_buffer, ".L%d_for_inc:\n", index);
+    compile_statement(for_text_buffer, for_stack_frame, increment_node, curr_func, loop_signature);
     snprintf(arena, arena_size, "\tjmp .L%d_for_start\n", index);
-    add_to_text_buffer(text_buffer, arena);
+    add_to_text_buffer(for_text_buffer, arena);
 
-    add_label(text_buffer, ".L%d_for_end:\n", index);
+    add_label(for_text_buffer, ".L%d_for_end:\n", index);
 
+    print_stack_frame_size(text_buffer, for_stack_frame);
+    terminate_buffer(for_text_buffer);
+    add_to_text_buffer(text_buffer, for_text_buffer->buffer);
+
+    free(for_stack_frame);
+    free(for_text_buffer);
 }
 
-void compile_statement(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstNode* node) {
+
+void compile_statement(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstNode* node, struct AstNode* curr_func, struct LoopSignature* curr_loop) {
     if (node->type == STATEMENT_LET) {
-        struct AssignNode* let_node = (struct AssignNode*)node->node;
-        compile_assign(text_buffer, let_node, stack_frame, node->type);
+        compile_assign(text_buffer, node, stack_frame, node->type);
     }
     else if (node->type == STATEMENT_ASSIGN) {
-        struct AssignNode* assign_node = (struct AssignNode*)node->node;
-        compile_assign(text_buffer, assign_node, stack_frame, node->type);
+        compile_assign(text_buffer, node, stack_frame, node->type);
     }
     else if (node->type == STATEMENT_IF) {
-        struct IfStatementNode* if_statement_node = (struct IfStatementNode*)node->node;
-        compile_if(text_buffer, if_statement_node, stack_frame);
+        compile_if(text_buffer, node, stack_frame, curr_func, curr_loop);
     }
     else if (node->type == STATEMENT_FUNCTION) {
         if (text_buffer) {
             fprintf(stderr, "Nested functions are not supported\n");
             exit(1);
         }
-        struct FunctionNode* function_node = (struct FunctionNode*)node->node;
-        compile_function(function_node, stack_frame);
+        compile_function(node, stack_frame);
     }
     else if (node->type == STATEMENT_RETURN) {
-        struct ReturnNode* return_node = (struct ReturnNode*)node->node;
-        compile_return(return_node, text_buffer, stack_frame);
+        compile_return(node, text_buffer, stack_frame, curr_func);
+    }
+    else if (node->type == STATEMENT_BREAK) {
+        compile_break(text_buffer, stack_frame, curr_loop);
+    }
+    else if (node->type == STATEMENT_CONTINUE) {
+        compile_continue(text_buffer, stack_frame, curr_loop);
     }
     else if (node->type == EXPRESSION_FUNCTION_CALL) {
-        struct FunctionCallNode* function_call_node = (struct FunctionCallNode*)node->node;
-        compile_function_call(function_call_node, text_buffer, stack_frame, 'a', RVALUE); // we store a return value even tho we dont use it
+        compile_function_call(node, text_buffer, stack_frame, 'a', RVALUE); // we store a return value even tho we dont use it
     }
     else if (node->type == STATEMENT_STRUCT) {
         // nothin much to do here
     }
     else if (node->type == STATEMENT_WHILE) {
-        struct WhileStatementNode* while_statement_node = (struct WhileStatementNode*)node->node;
-        compile_while(while_statement_node, text_buffer, stack_frame);
+        compile_while(node, text_buffer, stack_frame, curr_func);
     }
     else if (node->type == STATEMENT_FOR) {
-        struct ForStatementNode* for_statement_node = (struct ForStatementNode*)node->node;
-        compile_for(for_statement_node, text_buffer, stack_frame);
+        compile_for(node, text_buffer, stack_frame, curr_func);
     }
     else if (node->type == STATEMENT_NONE) {
         // chill out for a bit

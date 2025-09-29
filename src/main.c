@@ -65,12 +65,14 @@ int main(int argc, char** argv) {
 
     printf(".section .text\n");
     printf(".extern malloc\n");
+    printf(".extern realloc\n");
     printf(".extern snprintf\n");
+    printf(".extern strcmp\n");
 
     while(peek_next_token() && peek_next_token()->type != END) {
         struct AstNode* node = get_statement();
         //print_ast_node(node);
-        compile_statement(NULL, NULL, node);
+        compile_statement(NULL, NULL, node, NULL, NULL);
     }
 
     char *asm_code =
@@ -141,27 +143,38 @@ int main(int argc, char** argv) {
         "\tret\n"; // return
 
 
-    //TODO TODO TODO TODO: zero extend into rax maybe for to_str
+
+    //TODO TODO TODO TODO: add function declarations
+    //TODO: add exit(1) and error() functions
+    //TODO: add comments
+    //TODO: add char_to_str
+    //TODO: function overloading
+    //TODO: add loading text from file
 
     printf("%s", asm_code);
 
     printf(".section .data\n");
     for (int i = 0; i < global_scope->array_count; i++) {
-        if (is_const(global_scope->variables[i].type)) {
+        enum VariableType variable_type = global_scope->variables[i].type;
+        if (is_const(variable_type)) {
             continue;
         }
         printf("\t.%s:\t", global_scope->variables[i].name);
-        if (global_scope->variables[i].type == STRING_LITERAL_VARIABLE) {
+        if (is_pointer(variable_type) || is_array(variable_type)) {
+            printf(".quad %ld\n", *(long*)global_scope->variables[i].value);
+        }
+        else if (variable_type == STRING_LITERAL_VARIABLE) {
             printf(".string \"%s\"\n", (char*)global_scope->variables[i].value);
         }
-        else if (global_scope->variables[i].type == STRING_VARIABLE) {
+        else if (variable_type == STRING_VARIABLE) {
             printf(".quad .%s\n", (char*)global_scope->variables[i].value);
         }
-        else if (global_scope->variables[i].type == INT_VARIABLE) {
-            printf(".quad %ld\n", *(int*)global_scope->variables[i].value);
+        else if (variable_type == INT_VARIABLE) {
+            printf(".quad %d\n", *(int*)global_scope->variables[i].value);
         }
-        else if (global_scope->variables[i].type == CHAR_VARIABLE) {
-            printf(".byte \'%s\'\n", (char*)global_scope->variables[i].value);
+        else if (variable_type == CHAR_VARIABLE) {
+            fprintf(stderr, "Char %c in asscii is %d\n", *(char*)global_scope->variables[i].value, (int)(*(char*)global_scope->variables[i].value));
+            printf(".byte %d\n", (int)(*(char*)global_scope->variables[i].value));
         }
     }
     printf("\t.snlong:\t.string \"%%ld\"\n"); // TODO: find a name better than snint

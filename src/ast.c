@@ -218,7 +218,7 @@ struct AstNode* parse_primary() {
         node->type = EXPRESSION_UNARY;
         struct UnaryExpressionNode* unary_expression_node = malloc(sizeof(struct UnaryExpressionNode));
         unary_expression_node->unary_expression_type = token->type;
-        unary_expression_node->value = get_expression(1);
+        unary_expression_node->value = get_expression(100);
         node->node = unary_expression_node;
         return node;
     }
@@ -267,7 +267,7 @@ struct AstNode* get_expression(int min_precedence) {
     while (1) {
         struct Token* token = peek_next_token();
         int precedence = get_precedence(token->type);
-        //fprintf(stderr, "Token is and precedence is %s and %d\n", debug_token_type_name(token->type), precedence);
+        fprintf(stderr, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAToken is and precedence is %s and %d\n", debug_token_type_name(token->type), precedence);
         if (precedence < min_precedence) {
             break;
         }
@@ -309,9 +309,8 @@ struct AstNode* get_expression(int min_precedence) {
         else if (token->type == DOT) {
             consume_next_token();
             // left is the first argument
+            fprintf(stderr, "DOT EXPRESSION\n");
             fprintf(stderr, "LEFT TYPE: %s\n", debug_ast_node_type_name(left->type));
-            fprintf(stderr, "EXPRESSION FUNCTION CALL\n");
-
             // create a function call node
             struct AstNode* node = malloc(sizeof(struct AstNode));
             node->type = EXPRESSION_FUNCTION_CALL;
@@ -358,7 +357,6 @@ struct AstNode* get_expression(int min_precedence) {
         }
 
     }
-    fprintf(stderr, "LEFT NODE TYPE: %s\n", debug_ast_node_type_name(left->type));
     return left;
 }
 
@@ -388,14 +386,15 @@ struct AstNode* get_statement() {
 
             int const_value = 0; // we are setting the value incrementally starting from 0
 
+
             while (peek_next_token()->type != RBRACE) {
                 token = expect_token(IDENT);
 
                 int* value = malloc(sizeof(int));
                 *value = const_value;
 
-                add_global_variable(global_scope, token->data, value, INT_VARIABLE);
-                fprintf(stderr, "Added global variable %s with value %d\n", (char*)token->data, *value);
+                add_global_variable(global_scope, token->data, value, to_const(INT_VARIABLE));
+                //fprintf(stderr, "Added global variable %s with value %d\n", (char*)token->data, *value);
                 const_value++;
 
                 if (peek_next_token()->type != RBRACE) {
@@ -411,13 +410,22 @@ struct AstNode* get_statement() {
 
         struct AssignNode* let_node = malloc(sizeof(struct AssignNode));
         let_node->is_const = (token->type == CONST);
+        let_node->type = UNDEFINED_VARIABLE;
+        let_node->lvalue = NULL;
+        let_node->rvalue = NULL;
         token = expect_token(IDENT);
 
-        let_node->name = token->data;
-        expect_token(ASSIGN);
+        if (peek_next_token()->type == COLON) {
+            consume_next_token();
+            let_node->type = parse_type();
+        }
 
-        let_node->lvalue = NULL;
-        let_node->rvalue = get_expression(1);
+        let_node->name = token->data;
+        if (peek_next_token()->type == ASSIGN) {
+            consume_next_token();
+
+            let_node->rvalue = get_expression(1);
+        }
         node->node = let_node;
 
         expect_token(SEMICOLON);
@@ -517,9 +525,7 @@ struct AstNode* get_statement() {
         int total_offset = 8;
         for (int i = function_signature->parameter_count - 1; i >= 0; i--) {
             struct StackVariable* parameter = &function_signature->parameters[i];
-            if (parameter->type == INT_VARIABLE) {
-                total_offset += 8; // get_size(parameter->type);
-            }
+            total_offset += get_size(parameter->type);
             parameter->offset = total_offset;
         }
 
@@ -536,6 +542,16 @@ struct AstNode* get_statement() {
         return_node->value = get_expression(1);
         node->node = return_node;
 
+        expect_token(SEMICOLON);
+    }
+    else if (token->type == BREAK) {
+        node->type = STATEMENT_BREAK;
+        node->node = NULL;
+        expect_token(SEMICOLON);
+    }
+    else if (token->type == CONTINUE) {
+        node->type = STATEMENT_CONTINUE;
+        node->node = NULL;
         expect_token(SEMICOLON);
     }
     else if (token->type == STRUCT) {
@@ -603,6 +619,7 @@ struct AstNode* get_statement() {
             struct AssignNode* assign_node = malloc(sizeof(struct AssignNode));
 
             assign_node->name = "";
+            assign_node->type = UNDEFINED_VARIABLE;
             assign_node->lvalue = lvalue;
             assign_node->rvalue = get_expression(1);
             node->node = assign_node;
@@ -612,13 +629,14 @@ struct AstNode* get_statement() {
             }
         }
         else {
-            fprintf(stderr, "Next token is %s\n", debug_token_type_name(peek_next_token()->type));
             if (lvalue->type == EXPRESSION_FUNCTION_CALL) {
                 expect_token(SEMICOLON);
                 return lvalue;
             }
             else {
                 fprintf(stderr, "Unknown statement. Found lvalue with type: %s\n", debug_ast_node_type_name(lvalue->type));
+                int* a = NULL;
+                *a = 5;
                 exit(1);
             }
         }

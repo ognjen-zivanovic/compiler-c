@@ -23,6 +23,8 @@ const char* debug_token_type_name(enum TokenType type) {
         return "MINUS";
     case ASTERISK:
         return "ASTERISK";
+    case AT:
+        return "AT";
     case SLASH:
         return "SLASH";
     case BANG:
@@ -267,44 +269,77 @@ void unconsume_token() {
     token_index--;
 }
 
+
+
 char* read_string() {
     int size = 0;
     int capacity = 4;
     char* value = malloc(capacity);
     lexer_position++;
-    while (get_curr_character() != '"') {
+    char prev = '\0';
+    char curr = get_curr_character();
+    while (prev == '\\' || curr != '\"') {
         if (size + 2 >= capacity) {
             capacity *= 2;
             value = realloc(value, capacity);
         }
-        value[size] = get_curr_character();
+        value[size] = curr;
         size++;
         lexer_position++;
+        if (prev == '\\') {
+            prev = '\0';
+        } 
+        else {
+            prev = curr;
+        }
+        curr = get_curr_character();
     }
     value[size] = '\0';
-
-    //fprintf(stderr, "LOADED STRING: %s\n", value);
     return value;
 }
-// TODO: fix this shit, this code is ass
+
 char* read_char() {
-    char* value;
-    int size = 0;
-    if (get_next_character() != '\'') {
+    lexer_position++;
+    char curr = get_curr_character();
+    char* value = (char*)malloc(1);
+    if (curr == '\\') {
         lexer_position++;
-        value = malloc(1);
-        value[0] = get_curr_character();
-        lexer_position++;
-        size++;
-        while (get_curr_character() != '\'') {
-            value = realloc(value, size + 1);
-            value[size] = get_curr_character();
-            size++;
-            lexer_position++;
+        char curr = get_curr_character();
+        if (curr == '\'') {
+            *value = '\'';
+        }
+        else if (curr == '"') {
+            *value = '"';
+        }
+        else if (curr == '\\') {
+            *value = '\\';
+        }
+        else if (curr == 'n') {
+            *value = '\n';
+        }
+        else if (curr == 't') {
+            *value = '\t';
+        }
+        else if (curr == 'r') {
+            *value = '\r';
+        }
+        else if (curr == '0') {
+            *value = '\0';
+        }
+        else {
+            fprintf(stderr, "Unknown escape sequence \\%c\n", curr);
+            exit(1);
         }
     }
-    value = realloc(value, size + 1);
-    value[size] = '\0';
+    else {
+        *value = curr; 
+    }
+    lexer_position++;
+    if (get_curr_character() != '\'') {
+        fprintf(stderr, "Too many characters in char literal\n");
+        exit(1);
+    }
+
     return value;
 }
 
@@ -362,6 +397,12 @@ void lex_next_token(struct Token* new_token) {
         }
         else if (strcmp(token_text, "return") == 0) {
             new_token->type = RETURN;
+        }
+        else if (strcmp(token_text, "break") == 0) {
+            new_token->type = BREAK;
+        }
+        else if (strcmp(token_text, "continue") == 0) {
+            new_token->type = CONTINUE;
         }
         else if (strcmp(token_text, "while") == 0) {
             new_token->type = WHILE;
@@ -425,7 +466,6 @@ void lex_next_token(struct Token* new_token) {
     }
     else {
         char curr = get_curr_character();
-
         if (curr == '"') {
             char* value = read_string();
             new_token->type = STRING;
@@ -478,6 +518,9 @@ void lex_next_token(struct Token* new_token) {
         }
         else if (curr == ']') {
             new_token->type = RBRACKET;
+        }
+        else if (curr == '@') {
+            new_token->type = AT;
         }
         else if (curr == '<') {
             char next = get_next_character();

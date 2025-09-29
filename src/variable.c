@@ -115,6 +115,8 @@ int get_size(enum VariableType type) {
     default:
         fprintf(stderr, "Get size: Unknown type %d\n", type);
         fprintf(stderr, "Get size: Unknown type %s\n", debug_variable_type_name(type));
+        int* a = NULL;
+        *a = 5;
         exit(1);
     }
 }
@@ -234,7 +236,7 @@ const char* debug_variable_type_name(enum VariableType type) {
     }
     else if (is_array(type)) {
         char* buffer = (char*)malloc(32);
-        enum VariableType non_pointer_type = dereference_type(type);
+        enum VariableType non_pointer_type = dereference_type(dereference_type(type));
         //fprintf(stderr, "NON ARRAY TYPE: %s\n", debug_variable_type_name(non_pointer_type));
         snprintf(buffer, 128, "%s[]", debug_variable_type_name(non_pointer_type));
         return buffer;
@@ -296,7 +298,34 @@ enum VariableType dereference_type(enum VariableType type) {
     type >>= 8;
     int pointer_bits = type & ((1 << 8) - 1);
 
-    pointer_bits >>= 1;
-    array_bits >>= 1;
-    return (pointer_bits << 16) | (array_bits << 8) | type_bits;
+    fprintf(stderr, "Type bits: %d\n", type_bits);
+    fprintf(stderr, "Array bits: %d\n", array_bits);
+    fprintf(stderr, "Pointer bits: %d\n", pointer_bits);
+
+    if ((array_bits & 1) != 0) {
+        array_bits &= ~1;
+        pointer_bits |= 1;
+    }
+    else {
+        pointer_bits >>= 1;
+        array_bits >>= 1;
+    }
+    enum VariableType result = (pointer_bits << 16) | (array_bits << 8) | type_bits;
+    //fprintf(stderr, "Dereferenced type is %s\n", debug_variable_type_name(result));
+    return result;
+}
+
+enum VariableType get_underlying_type(enum VariableType type) { // TODO: find better name
+    // remove const 
+    type = type & (~(1 << 24));
+    // if array, change to pointer
+    if (is_array(type)) {
+        type = dereference_type(type);
+        type = to_pointer(type);
+    }
+    if (type == STRING_VARIABLE || type == STRING_LITERAL_VARIABLE || type == STRING_BUILDER_VARIABLE) {
+        type = CHAR_VARIABLE;
+        type = to_pointer(type);
+    }
+    return type;
 }

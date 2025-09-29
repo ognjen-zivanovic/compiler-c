@@ -7,7 +7,7 @@ TARGET = bin/compiler
 all: $(TARGET)
 
 $(TARGET): $(OBJ)
-	$(CC) -o $@  $^ $(CFLAGS)
+	$(CC) -o bin/$@  $^ $(CFLAGS)
 
 clean:
 	rm -f $(OBJ) $(TARGET)
