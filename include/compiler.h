@@ -33,15 +33,15 @@ const char* get_register_for_size(char reg, int size);
 void compile_assign(struct TextBuffer* text_buffer, struct AstNode* node, struct StackFrame* stack_frame, enum AstNodeType type);
 
 const char* get_jump_instruction(enum TokenType binary_expression_type);
-void compile_block(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstBlock* block, struct AstNode* curr_func, struct LoopSignature* curr_loop);
+void compile_block(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstBlock* block, struct FunctionSignature* curr_func, struct LoopSignature* curr_loop);
 
 void compile_if_jump(struct TextBuffer* text_buffer, struct IfStatementNode* if_statement_node, int index, int i);
-void compile_if_block(struct TextBuffer* text_buffer, struct AstBlock* if_block, struct StackFrame* stack_frame, int index, struct AstNode* curr_func, struct LoopSignature* curr_loop);
+void compile_if_block(struct TextBuffer* text_buffer, struct AstBlock* if_block, struct StackFrame* stack_frame, int index, struct FunctionSignature* curr_func, struct LoopSignature* curr_loop);
 
 void compile_function(struct AstNode* node, struct StackFrame* stack_frame);
 enum VariableType compile_function_call(struct AstNode* node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, char reg, enum ExpressionType type);
 
-void compile_return(struct AstNode* return_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstNode* curr_func);
+void compile_return(struct AstNode* return_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct FunctionSignature* curr_func);
 
-void compile_statement(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstNode* node, struct AstNode* curr_func, struct LoopSignature* curr_loop);
+void compile_statement(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstNode* node, struct FunctionSignature* curr_func, struct LoopSignature* curr_loop);
 #endif // COMPILER_H

@@ -6,6 +6,7 @@
 
 enum AstNodeType {
     EXPRESSION_INT,
+    EXPRESSION_LONG,
     EXPRESSION_VARIABLE,
     EXPRESSION_FUNCTION_CALL,
     EXPRESSION_BINARY,
@@ -17,6 +18,7 @@ enum AstNodeType {
     EXPRESSION_NEW,
     EXPRESSION_INDEX,
     EXPRESSION_ARROW,
+    EXPRESSION_AS,
     STATEMENT_NONE,
     STATEMENT_LET,
     STATEMENT_FUNCTION,
@@ -53,6 +55,7 @@ struct AssignNode {
 struct FunctionNode {
     const char* name;
     struct AstBlock* body;
+    struct FunctionSignature* function_signature;
 };
 
 struct FunctionSignature {
@@ -162,6 +165,14 @@ struct IntNode {
     int value;
 };
 
+struct LongNode {
+    long long value;
+};
+
+struct AsNode {
+    struct AstNode* value;
+    enum VariableType type;
+};
 
 void print_ast_node(struct AstNode* node);
 

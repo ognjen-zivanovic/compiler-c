@@ -20,6 +20,9 @@ enum VariableType variable_type_from_token(struct Token* token) {
     else if (token->type == STRING_TYPE) {
         return STRING_VARIABLE;
     }
+    else if (token->type == PTR_TYPE) {
+        return PTR_VARIABLE;
+    }
     else {
         fprintf(stderr, "Variable type from token: Unknown type%s\n", debug_token_type_name(token->type));
         exit(1);
@@ -131,7 +134,15 @@ struct AstNode* parse_primary() {
         int_node->value = *(int*)token->data;
         node->node = int_node;
         return node;
-    } else if (token->type == IDENT) {
+    } else if (token->type == LONG) {
+        struct AstNode* node = malloc(sizeof(struct AstNode));
+        node->type = EXPRESSION_LONG;
+        struct LongNode* long_node = malloc(sizeof(struct LongNode));
+        long_node->value = *(long long*)token->data;
+        node->node = long_node;
+        return node;
+    }
+    else if (token->type == IDENT) {
         if (peek_next_token()->type == LPAREN) {
             struct AstNode* node = malloc(sizeof(struct AstNode));
             node->type = EXPRESSION_FUNCTION_CALL;
@@ -208,12 +219,12 @@ struct AstNode* parse_primary() {
 
         new_node->type = type;
 
-        fprintf(stderr, "Type of variable being created with the new keyword: %s\n", debug_variable_type_name(new_node->type));
+        //fprintf(stderr, "Type of variable being created with the new keyword: %s\n", debug_variable_type_name(new_node->type));
         node->node = new_node;
         return node;
     } else {
-        fprintf(stderr, "Token is: %s\n", debug_token_type_name(token->type));
-        fprintf(stderr, "Compiling unary expression\n");
+        //fprintf(stderr, "Token is: %s\n", debug_token_type_name(token->type));
+        //fprintf(stderr, "Compiling unary expression\n");
         struct AstNode* node = malloc(sizeof(struct AstNode));
         node->type = EXPRESSION_UNARY;
         struct UnaryExpressionNode* unary_expression_node = malloc(sizeof(struct UnaryExpressionNode));
@@ -256,6 +267,8 @@ int get_precedence(enum TokenType type) {
     case ARROW:
     case DOT:
         return 10;
+    case AS:
+        return 11;
     default:
         return 0;
     }
@@ -267,7 +280,7 @@ struct AstNode* get_expression(int min_precedence) {
     while (1) {
         struct Token* token = peek_next_token();
         int precedence = get_precedence(token->type);
-        fprintf(stderr, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAToken is and precedence is %s and %d\n", debug_token_type_name(token->type), precedence);
+        //fprintf(stderr, "Token is and precedence is %s and %d\n", debug_token_type_name(token->type), precedence);
         if (precedence < min_precedence) {
             break;
         }
@@ -309,8 +322,8 @@ struct AstNode* get_expression(int min_precedence) {
         else if (token->type == DOT) {
             consume_next_token();
             // left is the first argument
-            fprintf(stderr, "DOT EXPRESSION\n");
-            fprintf(stderr, "LEFT TYPE: %s\n", debug_ast_node_type_name(left->type));
+//            fprintf(stderr, "DOT EXPRESSION\n");
+//            fprintf(stderr, "LEFT TYPE: %s\n", debug_ast_node_type_name(left->type));
             // create a function call node
             struct AstNode* node = malloc(sizeof(struct AstNode));
             node->type = EXPRESSION_FUNCTION_CALL;
@@ -338,6 +351,21 @@ struct AstNode* get_expression(int min_precedence) {
             expect_token(RPAREN);
 
             node->node = function_call_node;
+            left = node;
+        }
+        else if (token->type == AS) {
+            consume_next_token();
+
+            enum VariableType type = parse_type();
+            struct AstNode* node = malloc(sizeof(struct AstNode));
+            node->type = EXPRESSION_AS;
+            struct AsNode* as_node = malloc(sizeof(struct AsNode));
+            // print in red with yellow background
+            fprintf(stderr, "\x1b[31mCast type is %s\x1b[0m\n", debug_variable_type_name(type));
+            as_node->value = left;
+            as_node->type = type;
+
+            node->node = as_node;
             left = node;
         }
         else {
@@ -381,7 +409,7 @@ struct AstNode* get_statement() {
     struct Token* token = get_next_token();
 
     if (token->type == LET || token->type == CONST) { // TODO: maybe rename this to enumerate instead of const
-        if (peek_next_token()->type == LBRACE) {
+        if (token->type == CONST && peek_next_token()->type == LBRACE) {
             consume_next_token();
 
             int const_value = 0; // we are setting the value incrementally starting from 0
@@ -496,6 +524,7 @@ struct AstNode* get_statement() {
         token = get_next_token();
         function_node->name = token->data;
         function_signature->name = token->data;
+        function_node->function_signature = function_signature;
 
         expect_token(LPAREN);
         while (peek_next_token()->type != RPAREN) {
@@ -649,6 +678,9 @@ struct AstNode* get_statement() {
 const char* debug_ast_node_type_name(enum AstNodeType type) {
     if (type == EXPRESSION_INT) {
         return "int";
+    }
+    else if (type == EXPRESSION_LONG) {
+        return "long";
     }
     else if (type == EXPRESSION_VARIABLE) {
         return "variable";

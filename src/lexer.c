@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <assert.h>
+#include <limits.h>
 #include "string.h"
 #include "lexer.h"
 
@@ -11,6 +12,8 @@ const char* debug_token_type_name(enum TokenType type) {
         return "IDENT";
     case INT:
         return "INT";
+    case LONG:
+        return "LONG";
     case STRING:
         return "STRING";
     case CHAR:
@@ -25,6 +28,8 @@ const char* debug_token_type_name(enum TokenType type) {
         return "ASTERISK";
     case AT:
         return "AT";
+    case AS:
+        return "AS";
     case SLASH:
         return "SLASH";
     case BANG:
@@ -431,7 +436,12 @@ void lex_next_token(struct Token* new_token) {
         else if (strcmp(token_text, "str") == 0) {
             new_token->type = STRING_TYPE;
         }
-        //else if (strcmp(token_text, "any") == 0) { }
+        else if (strcmp(token_text, "ptr") == 0) {
+            new_token->type = PTR_TYPE;
+        }
+        else if (strcmp(token_text, "as") == 0) {
+            new_token->type = AS;
+        }
         else if (strcmp(token_text, "true") == 0) {
             new_token->type = TRUE;
         }
@@ -448,7 +458,7 @@ void lex_next_token(struct Token* new_token) {
         }
     }
     else if (isDigit()) {
-        int* value = (int*)malloc(sizeof(int));
+        long long* value = (long long*)malloc(sizeof(long long));
         *value = 0;
         while (lexer_position < text_size) {
             char curr = get_curr_character();
@@ -456,13 +466,19 @@ void lex_next_token(struct Token* new_token) {
                 break;
             }
 
-            int digit = curr - '0';
+            long long digit = curr - '0';
             *value *= 10;
             *value += digit;
             lexer_position++;
         }
-        new_token->type = INT;
-        new_token->data = value;
+        if (*value > INT_MAX || *value < INT_MIN) {
+            new_token->type = LONG;
+            new_token->data = value;
+        }
+        else {
+            new_token->type = INT;
+            new_token->data = value;
+        }
     }
     else {
         char curr = get_curr_character();

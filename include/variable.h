@@ -7,6 +7,7 @@ enum ExpressionType {
 };
 
 enum VariableType {
+    UNDEFINED_VARIABLE,
     INT_VARIABLE,
     LONG_VARIABLE,
     CHAR_VARIABLE,
@@ -14,7 +15,7 @@ enum VariableType {
     STRING_VARIABLE,
     STRING_BUILDER_VARIABLE,
     STRING_LITERAL_VARIABLE,
-    UNDEFINED_VARIABLE,
+    PTR_VARIABLE,
     VOID
 };
 

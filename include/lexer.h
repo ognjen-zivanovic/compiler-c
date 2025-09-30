@@ -6,6 +6,7 @@
 enum TokenType {
     IDENT,
     INT,
+    LONG,
     STRING,
     CHAR,
 
@@ -21,6 +22,7 @@ enum TokenType {
     SEMICOLON,
     COLON,
     AT,
+    AS,
 
     ARROW,
 
@@ -68,6 +70,7 @@ enum TokenType {
     CHAR_TYPE,
     BOOL_TYPE,
     STRING_TYPE,
+    PTR_TYPE,
 
     NEW,
 
@@ -99,7 +102,6 @@ void consume_next_token();
 void unconsume_token();
 struct Token* expect_token(enum TokenType type);
 
-// TODO: maybe find some better way to id stuff
 int get_token_index();
 
 #endif // LEXER_H

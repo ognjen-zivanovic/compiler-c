@@ -7,7 +7,7 @@
 struct GlobalScope* global_scope = NULL;
 
 void add_global_variable(struct GlobalScope* global_scope, const char* name, void* value, enum VariableType type) {
-    //fprintf(stderr, "Adding global variable %s\n", name);
+    //fprintf(stderr, "\x1b[32mAdding global variable named %s with type %s\x1b[0m\n", name, debug_variable_type_name(type));
     if (global_scope->array_count == global_scope->array_capacity) {
         global_scope->array_capacity *= 2;
         if (global_scope->array_capacity == 0) {
@@ -112,6 +112,8 @@ int get_size(enum VariableType type) {
         return 8;
     case STRING_BUILDER_VARIABLE:
         return 8;
+    case PTR_VARIABLE:
+        return 8;
     default:
         fprintf(stderr, "Get size: Unknown type %d\n", type);
         fprintf(stderr, "Get size: Unknown type %s\n", debug_variable_type_name(type));
@@ -203,6 +205,8 @@ const char* debug_variable_non_pointer_type_name(enum VariableType type) {
     switch (type) {
     case INT_VARIABLE:
         return "int";
+    case LONG_VARIABLE:
+        return "long";
     case CHAR_VARIABLE:
         return "char";
     case STRING_VARIABLE:
@@ -215,6 +219,8 @@ const char* debug_variable_non_pointer_type_name(enum VariableType type) {
         return "bool";
     case VOID:
         return "void";
+    case PTR_VARIABLE:
+        return "ptr";
     default:
         return "UNKNOWN";
     }
@@ -298,9 +304,9 @@ enum VariableType dereference_type(enum VariableType type) {
     type >>= 8;
     int pointer_bits = type & ((1 << 8) - 1);
 
-    fprintf(stderr, "Type bits: %d\n", type_bits);
-    fprintf(stderr, "Array bits: %d\n", array_bits);
-    fprintf(stderr, "Pointer bits: %d\n", pointer_bits);
+    //fprintf(stderr, "Type bits: %d\n", type_bits);
+    //fprintf(stderr, "Array bits: %d\n", array_bits);
+    //fprintf(stderr, "Pointer bits: %d\n", pointer_bits);
 
     if ((array_bits & 1) != 0) {
         array_bits &= ~1;

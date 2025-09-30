@@ -5,6 +5,7 @@
 #include "lexer.h"
 #include "ast.h"
 #include "compiler.h"
+#include "builtin.h"
 
 const char* read_file(const char* filename) {
     FILE* file = fopen(filename, "r");
@@ -33,7 +34,6 @@ int main(int argc, char** argv) {
         fprintf(stderr, "No input file specified\n");
         exit(1);
     }
-    fprintf(stderr, "Size of enum VariableType: %ld\n", sizeof(enum VariableType));
     global_scope = new_global_scope();
 
     struct_registry = (struct StructRegistry*)malloc(sizeof(struct StructRegistry));
@@ -52,10 +52,15 @@ int main(int argc, char** argv) {
     int_to_str_signature->return_type = STRING_VARIABLE;
     add_parameter(int_to_str_signature, "int", INT_VARIABLE);
 
-    //struct FunctionSignature* long_to_str_signature = add_signature(function_registry);
-    //to_str_signature->name = "long_to_str";
-    //to_str_signature->return_type = STRING_VARIABLE;
-    //add_parameter(to_str_signature, "long", INT_VARIABLE);
+    struct FunctionSignature* long_to_str_signature = add_signature(function_registry);
+    long_to_str_signature->name = "long_to_str";
+    long_to_str_signature->return_type = STRING_VARIABLE;
+    add_parameter(long_to_str_signature, "long", LONG_VARIABLE);
+
+    struct FunctionSignature* char_to_str_signature = add_signature(function_registry);
+    char_to_str_signature->name = "char_to_str";
+    char_to_str_signature->return_type = STRING_VARIABLE;
+    add_parameter(char_to_str_signature, "char", CHAR_VARIABLE);
 
     lex_all_tokens();
 
@@ -75,83 +80,17 @@ int main(int argc, char** argv) {
         compile_statement(NULL, NULL, node, NULL, NULL);
     }
 
-    char *asm_code =
-        ".globl print\n"
-        "print:\n"
-        "\tpushq %rbp\n"
-        "\tmovq %rsp, %rbp\n"
-        "\n"
-        "\tmovq 16(%rbp), %rdi\n"
-        "\tcall strlen_internal\n"
-        "\n"
-        "\tmovq %rax, %rdx\n"
-        "\tmovq $1, %rax\n"
-        "\tmovq $1, %rdi\n"
-        "\tmovq 16(%rbp), %rsi\n"
-        "\tsyscall\n"
-        "\tleave\n"
-        "\tret\n"
-        "\n"
-
-        ".globl strlen_internal\n"
-        "strlen_internal:\n"
-        "\txor %rcx, %rcx\n"
-        ".loop:\n"
-        "\tmovb (%rdi,%rcx,1), %al\n"
-        "\ttest %al, %al\n"
-        "\tje .done\n"
-        "\tinc %rcx\n"
-        "\tjmp .loop\n"
-        ".done:\n"
-        "\tmovq %rcx, %rax\n"
-        "\tret\n"
-
-        ".globl long_to_str\n"
-        "long_to_str:\n"
-        "\tpush %rbp\n"
-        "\tmovq %rsp, %rbp\n"
-        "\tmovq %rax, %rbx\n"
-        "\tmovq $16, %rdi\n"
-        "\tcall malloc\n"
-        "\tmovq %rax, %rdi\n"
-        "\tmovq %rbx, %rcx\n"
-        "\tmovq $16, %rsi\n"
-        "\tleaq .snlong(%rip), %rdx\n"
-        "\txor %al, %al\n"
-        "\tmovq %rdi, %rbx\n"
-        "\tcall snprintf\n"
-        "\tmovq %rbx, %rax\n"
-        "\tleave\n"
-        "\tret\n"
-
-        ".globl int_to_str\n"
-        "int_to_str:\n"
-        "\tpush %rbp\n"
-        "\tmovq %rsp, %rbp\n"
-        "\tmovl %eax, %ebx\n"
-        "\tmovq $16, %rdi\n"
-        "\tcall malloc\n"
-        "\tmovq %rax, %rdi\n" // rdi = pointer to buffer
-        "\tmovslq %ebx, %rcx\n" // rcx = value
-        "\tmovq $16, %rsi\n" // rsi = size of buffer
-        "\tleaq .snint(%rip), %rdx\n" // rdx = format string
-        "\txor %al, %al\n" // al = 0 (zero)
-        "\tmovq %rdi, %rbx\n" // rbx = pointer to buffer
-        "\tcall snprintf\n" // call snprintf
-        "\tmovq %rbx, %rax\n" // rax = pointer to buffer
-        "\tleave\n" // restore stack frame
-        "\tret\n"; // return
-
-
 
     //TODO TODO TODO TODO: add function declarations
     //TODO: add exit(1) and error() functions
     //TODO: add comments
-    //TODO: add char_to_str
-    //TODO: function overloading
     //TODO: add loading text from file
 
-    printf("%s", asm_code);
+    printf("%s", print_asm_code);
+    printf("%s", strlen_internal_asm_code);
+    printf("%s", long_to_str_asm_code);
+    printf("%s", int_to_str_asm_code);
+    printf("%s", char_to_str_asm_code);
 
     printf(".section .data\n");
     for (int i = 0; i < global_scope->array_count; i++) {
@@ -159,12 +98,12 @@ int main(int argc, char** argv) {
         if (is_const(variable_type)) {
             continue;
         }
+        if (variable_type == STRING_LITERAL_VARIABLE) {
+            continue;
+        }
         printf("\t.%s:\t", global_scope->variables[i].name);
         if (is_pointer(variable_type) || is_array(variable_type)) {
             printf(".quad %ld\n", *(long*)global_scope->variables[i].value);
-        }
-        else if (variable_type == STRING_LITERAL_VARIABLE) {
-            printf(".string \"%s\"\n", (char*)global_scope->variables[i].value);
         }
         else if (variable_type == STRING_VARIABLE) {
             printf(".quad .%s\n", (char*)global_scope->variables[i].value);
@@ -172,13 +111,26 @@ int main(int argc, char** argv) {
         else if (variable_type == INT_VARIABLE) {
             printf(".quad %d\n", *(int*)global_scope->variables[i].value);
         }
+        else if (variable_type == LONG_VARIABLE) {
+            printf(".quad %lld\n", *(long long*)global_scope->variables[i].value);
+        }
         else if (variable_type == CHAR_VARIABLE) {
-            fprintf(stderr, "Char %c in asscii is %d\n", *(char*)global_scope->variables[i].value, (int)(*(char*)global_scope->variables[i].value));
             printf(".byte %d\n", (int)(*(char*)global_scope->variables[i].value));
         }
     }
-    printf("\t.snlong:\t.string \"%%ld\"\n"); // TODO: find a name better than snint
-    printf("\t.snint:\t.string \"%%d\"\n"); // TODO: find a name better than snint
+    printf(".section .rodata\n");
+    for (int i = 0; i < global_scope->array_count; i++) {
+        enum VariableType variable_type = global_scope->variables[i].type;
+        if (is_const(variable_type)) {
+            continue;
+        }
+        if (variable_type == STRING_LITERAL_VARIABLE) {
+            printf("\t.%s:\t", global_scope->variables[i].name);
+            printf(".string \"%s\"\n", (char*)global_scope->variables[i].value);
+        }
+    }
+    printf("\t.long_fmt:\t.string \"%%ld\"\n");
+    printf("\t.int_fmt:\t.string \"%%d\"\n");
 
     // char buffer[128];
     // snprintf(buffer, 128, "\tmovq %d(%%rbp), %%rax\n", stack_frame->stack_size);
