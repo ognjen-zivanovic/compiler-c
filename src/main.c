@@ -85,6 +85,8 @@ int main(int argc, char** argv) {
     //TODO: add exit(1) and error() functions
     //TODO: add comments
     //TODO: add loading text from file
+    //TODO: make new zero out data
+    //TODO: add null as global 
 
     printf("%s", print_asm_code);
     printf("%s", strlen_internal_asm_code);

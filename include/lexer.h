@@ -15,6 +15,7 @@ enum TokenType {
     MINUS,
     ASTERISK,
     SLASH,
+    MODULO,
     BANG,
 
     COMMA,
@@ -54,6 +55,8 @@ enum TokenType {
     BITWISE_AND,
     BITWISE_OR,
     BITWISE_XOR,
+    BITWISE_LEFT_SHIFT,
+    BITWISE_RIGHT_SHIFT,
 
     FUNCTION,
     LET,
@@ -84,6 +87,8 @@ const char* debug_token_type_name(enum TokenType type);
 struct Token {
     enum TokenType type;
     void *data;
+    int line_count;
+    int column_count;
 };
 
 char get_curr_character();

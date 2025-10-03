@@ -35,7 +35,7 @@ struct StackFrame {
     struct StackVariable* variables;
     int array_count;
     int array_capacity;
-    int stack_size;
+    int stack_size; // TODO: add total and local stack size
 
     struct StackFrame* parent;
 };

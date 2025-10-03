@@ -22,11 +22,6 @@ enum VariableType compile_expression_into_register(struct TextBuffer* text_buffe
 enum VariableType compile_binary_expression(struct TextBuffer* text_buffer, struct AstNode* node, struct StackFrame* stack_frame);
 enum VariableType compile_unary_expression(struct TextBuffer* text_buffer, struct AstNode* node, struct StackFrame* stack_frame, enum ExpressionType type);
 
-// void put_qword_on_stack(struct TextBuffer* text_buffer, uint64_t value, int offset);
-// void put_lword_on_stack(struct TextBuffer* text_buffer, uint32_t value, int offset);
-// void put_byte_on_stack(struct TextBuffer* text_buffer, uint8_t value, int offset);
-// void put_register_on_stack(struct TextBuffer* text_buffer, char reg, enum VariableType type, int offset);
-
 const char* get_register_for_type(char reg, enum VariableType type);
 const char* get_register_for_size(char reg, int size);
 
@@ -41,7 +36,7 @@ void compile_if_block(struct TextBuffer* text_buffer, struct AstBlock* if_block,
 void compile_function(struct AstNode* node, struct StackFrame* stack_frame);
 enum VariableType compile_function_call(struct AstNode* node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, char reg, enum ExpressionType type);
 
-void compile_return(struct AstNode* return_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct FunctionSignature* curr_func);
+enum VariableType compile_return(struct AstNode* return_node, struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct FunctionSignature* curr_func);
 
 void compile_statement(struct TextBuffer* text_buffer, struct StackFrame* stack_frame, struct AstNode* node, struct FunctionSignature* curr_func, struct LoopSignature* curr_loop);
 #endif // COMPILER_H

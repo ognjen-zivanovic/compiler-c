@@ -5,6 +5,7 @@
 #include "variable.h"
 
 enum AstNodeType {
+    EXPRESSION_NONE,
     EXPRESSION_INT,
     EXPRESSION_LONG,
     EXPRESSION_VARIABLE,

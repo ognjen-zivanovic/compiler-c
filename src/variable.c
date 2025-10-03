@@ -192,6 +192,8 @@ struct StructDefinition* get_struct(struct StructRegistry* struct_registry, cons
 struct StructDefinition* get_struct_with_index(struct StructRegistry* struct_registry, int index) {
     if (index >= struct_registry->definition_count) {
         fprintf(stderr, "Struct index %d out of bounds\n", index);
+        int* a = NULL;
+        *a = 5;
         exit(1);
     }
     return &struct_registry->definitions[index];

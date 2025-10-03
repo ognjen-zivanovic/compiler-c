@@ -32,6 +32,8 @@ const char* debug_token_type_name(enum TokenType type) {
         return "AS";
     case SLASH:
         return "SLASH";
+    case MODULO:
+        return "MODULO";
     case BANG:
         return "BANG";
     case COMMA:
@@ -110,6 +112,10 @@ const char* debug_token_type_name(enum TokenType type) {
         return "BITWISE_OR";
     case BITWISE_XOR:
         return "BITWISE_XOR";
+    case BITWISE_LEFT_SHIFT:
+        return "BITWISE_LEFT_SHIFT";
+    case BITWISE_RIGHT_SHIFT:
+        return "BITWISE_RIGHT_SHIFT";
     case NEW:
         return "NEW";
     case STRUCT:
@@ -229,6 +235,9 @@ const char* input_text;
 int lexer_position = 0;
 int text_size = 0;
 
+int line_number = 1;
+int index_of_last_newline = -1;
+
 char get_curr_character() {
     if (lexer_position >= text_size) {
         return '\0';
@@ -245,6 +254,10 @@ char get_next_character() {
 void skip_whitespace() {
     while (lexer_position < text_size &&
             (input_text[lexer_position] == ' ' || input_text[lexer_position] == '\t' || input_text[lexer_position] == '\n' || input_text[lexer_position] == '\r')) {
+        if (input_text[lexer_position] == '\n') {
+            index_of_last_newline = lexer_position;
+            line_number++;
+        }
         lexer_position++;
     }
 }
@@ -350,6 +363,9 @@ char* read_char() {
 
 void lex_next_token(struct Token* new_token) {
     skip_whitespace();
+
+    new_token->line_count = line_number;
+    new_token->column_count = lexer_position - index_of_last_newline;
 
     if (isCharacter()) {
         size_t capacity = 1;
@@ -511,6 +527,9 @@ void lex_next_token(struct Token* new_token) {
         else if (curr == '/') {
             new_token->type = SLASH;
         }
+        else if (curr == '%') {
+            new_token->type = MODULO;
+        }
         else if (curr == ',') {
             new_token->type = COMMA;
         }
@@ -544,6 +563,10 @@ void lex_next_token(struct Token* new_token) {
                 new_token->type = LTE;
                 lexer_position++;
             }
+            else if (next == '<') {
+                new_token->type = BITWISE_LEFT_SHIFT;
+                lexer_position++;
+            }
             else {
                 new_token->type = LT;
             }
@@ -552,6 +575,10 @@ void lex_next_token(struct Token* new_token) {
             char next = get_next_character();
             if (next == '=') {
                 new_token->type = GTE;
+                lexer_position++;
+            }
+            else if (next == '>') {
+                new_token->type = BITWISE_RIGHT_SHIFT;
                 lexer_position++;
             }
             else {
@@ -623,7 +650,7 @@ void lex_next_token(struct Token* new_token) {
 
         lexer_position++;
     }
-    //fprintf(stderr, "TOKEN: %s\n", debug_token_type_name(new_token->type));
+    //fprintf(stderr, "TOKEN: %s %d %d\n", debug_token_type_name(new_token->type), new_token->line_count, new_token->column_count);
 }
 
 void lex_all_tokens() {
@@ -660,6 +687,7 @@ struct Token* expect_token(enum TokenType type) {
     struct Token* token = get_next_token();
     if (token->type != type) {
         fprintf(stderr, "Expected token %s, got %s\n", debug_token_type_name(type), debug_token_type_name(token->type));
+        fprintf(stderr, "Line %d, column %d\n", token->line_count, token->column_count);
         int* a = NULL;
         *a = 5;
         exit(1);

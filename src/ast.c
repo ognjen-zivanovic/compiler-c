@@ -210,13 +210,6 @@ struct AstNode* parse_primary() {
 
         enum VariableType type = parse_type();
 
-//        if (is_pointer(type)) {
-//            type = dereference_type(type);
-//        }
-//        else if (is_array(type)) {
-//            // TODO: implement arrays
-//        }
-
         new_node->type = type;
 
         //fprintf(stderr, "Type of variable being created with the new keyword: %s\n", debug_variable_type_name(new_node->type));
@@ -255,6 +248,7 @@ int get_precedence(enum TokenType type) {
         return 5;
     case ASTERISK:
     case SLASH:
+    case MODULO:
         return 6;
 
     case BITWISE_OR:
@@ -263,12 +257,15 @@ int get_precedence(enum TokenType type) {
         return 8;
     case BITWISE_AND:
         return 9;
+    case BITWISE_LEFT_SHIFT:
+    case BITWISE_RIGHT_SHIFT:
+        return 10;
     case LBRACKET:
     case ARROW:
     case DOT:
-        return 10;
-    case AS:
         return 11;
+    case AS:
+        return 12;
     default:
         return 0;
     }
@@ -550,25 +547,30 @@ struct AstNode* get_statement() {
 
         function_signature->return_type = return_type;
 
-        // TODO: is this used anywhere?
-        int total_offset = 8;
+        int total_offset = 16;
         for (int i = function_signature->parameter_count - 1; i >= 0; i--) {
             struct StackVariable* parameter = &function_signature->parameters[i];
-            total_offset += get_size(parameter->type);
             parameter->offset = total_offset;
+            total_offset += get_size(parameter->type);
         }
 
-
-        expect_token(LBRACE);
-        function_node->body = get_block();
-        expect_token(RBRACE);
+        if (peek_next_token()->type == LBRACE) {
+            expect_token(LBRACE);
+            function_node->body = get_block();
+            expect_token(RBRACE);
+        }
 
         node->node = function_node;
     }
     else if (token->type == RETURN) {
         node->type = STATEMENT_RETURN;
         struct ReturnNode* return_node = malloc(sizeof(struct ReturnNode));
-        return_node->value = get_expression(1);
+        if (peek_next_token()->type == SEMICOLON) {
+            return_node->value = NULL;
+        }
+        else {
+            return_node->value = get_expression(1);
+        }
         node->node = return_node;
 
         expect_token(SEMICOLON);
@@ -664,6 +666,7 @@ struct AstNode* get_statement() {
             }
             else {
                 fprintf(stderr, "Unknown statement. Found lvalue with type: %s\n", debug_ast_node_type_name(lvalue->type));
+                fprintf(stderr, "Line  number %d, column number %d\n", peek_next_token()->line_count, peek_next_token()->column_count);
                 int* a = NULL;
                 *a = 5;
                 exit(1);
@@ -714,6 +717,9 @@ const char* debug_ast_node_type_name(enum AstNodeType type) {
     }
     else if (type == EXPRESSION_INDEX) {
         return "index expression";
+    }
+    else if (type == EXPRESSION_AS) {
+        return "as expression";
     }
     else {
         fprintf(stderr, "Unknown expression type %d\n", type);
