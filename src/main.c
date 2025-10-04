@@ -62,6 +62,11 @@ int main(int argc, char** argv) {
     char_to_str_signature->return_type = STRING_VARIABLE;
     add_parameter(char_to_str_signature, "char", CHAR_VARIABLE);
 
+    struct FunctionSignature* read_signature = add_signature(function_registry);
+    read_signature->name = "read_file";
+    read_signature->return_type = STRING_VARIABLE;
+    add_parameter(read_signature, "str", STRING_VARIABLE);
+
     lex_all_tokens();
 
     //struct TextBuffer* text_buffer = new_text_buffer();
@@ -93,6 +98,7 @@ int main(int argc, char** argv) {
     printf("%s", long_to_str_asm_code);
     printf("%s", int_to_str_asm_code);
     printf("%s", char_to_str_asm_code);
+    printf("%s", read_asm_code);
 
     printf(".section .data\n");
     for (int i = 0; i < global_scope->array_count; i++) {
@@ -133,6 +139,9 @@ int main(int argc, char** argv) {
     }
     printf("\t.long_fmt:\t.string \"%%ld\"\n");
     printf("\t.int_fmt:\t.string \"%%d\"\n");
+
+    printf(".section .bss\n");
+    printf("\tfile_statbuf:\t.skip 144\n");
 
     // char buffer[128];
     // snprintf(buffer, 128, "\tmovq %d(%%rbp), %%rax\n", stack_frame->stack_size);

@@ -369,9 +369,9 @@ let tokens: Token*[];
 let token_index = 0;
 let token_count = 0;
 
-let input_text = "let a = 5; fn main() { let b = 6; if (a < b) { print(\"a is less than b\"); } else { print(\"a is greater than b\"); } }";
+let input_text = "";
 let lexer_position = 0;
-let text_size = 10;
+let text_size = 0;
 
 fn get_curr_character(): char {
     if (lexer_position >= text_size) {
@@ -406,7 +406,7 @@ fn isDigit(): bool {
 }
 
 
-fn read_string(): char** {
+fn read_string(): char* {
     let buffer = new char[];
     lexer_position = lexer_position + 1;
     let prev = '\0';
@@ -424,7 +424,7 @@ fn read_string(): char** {
     }
 
     buffer.append('\0');
-    return buffer;
+    return *buffer;
 }
 
 fn read_char(): char* {
@@ -466,6 +466,7 @@ fn read_char(): char* {
     if (get_curr_character() != '\'') {
         print("Too many characters in char literal\n");
     }
+    return value;
 }
 
 fn lex_next_token(new_token: Token*) {
@@ -720,7 +721,8 @@ fn lex_next_token(new_token: Token*) {
             new_token->type = END;
         }
         else {
-            print("Unknown character!");
+            print("Unknown character! ");
+            print(curr.char_to_str());
         }
 
         lexer_position = lexer_position + 1;
@@ -752,7 +754,7 @@ fn consume_next_token() {
 
 fn get_next_token(): Token* {
     if (token_index >= token_count) {
-        return 0;
+        return 0 as Token*;
     }
     token_index = token_index + 1;
     return tokens[token_index - 1];
@@ -760,7 +762,7 @@ fn get_next_token(): Token* {
 
 fn peek_next_token(): Token* {
     if (token_index >= token_count) {
-        return 0;
+        return 0 as Token*;
     }
     return tokens[token_index];
 }
@@ -768,7 +770,7 @@ fn peek_next_token(): Token* {
 fn expect_token(type: int): Token* {
     let token = get_next_token();
     if (token->type != type) {
-        print("Expected token " + int_to_str(type) + ", got " + int_to_str(token->type) + "\n");
+        print("Expected token " + debug_token_value_to_str(type) + ", got " + debug_token_value_to_str(token->type) + "\n");
     }
     return token;
 }
@@ -865,10 +867,10 @@ fn dereference_type(type: int): int {
     type = type >> 8;
     let array_bits = type & ((1 << 8) - 1);
     type = type >> 8;
-    let pointer_bits = type & ((1 << 16) - 1);
+    let pointer_bits = type & ((1 << 8) - 1);
 
-    if (array_bits != 0) {
-        array_bits = array_bits & !1;
+    if ((array_bits & 1) != 0) {
+        array_bits = array_bits & (!1);
         pointer_bits = pointer_bits | 1;
     }
     else {
@@ -900,11 +902,20 @@ fn debug_variable_non_pointer_type_name(type: int): str {
     elseif (type == CHAR_VARIABLE) {
         return "char";
     }
+    elseif (type == STRING_VARIABLE) {
+        return "string";
+    }
+    elseif (type == STRING_LITERAL_VARIABLE) {
+        return "string literal";
+    }
+    elseif (type == STRING_BUILDER_VARIABLE) {
+        return "string builder";
+    }
     elseif (type == BOOL_VARIABLE) {
         return "bool";
     }
-    elseif (type == STRING_VARIABLE) {
-        return "string";
+    elseif (type == VOID) {
+        return "void";
     }
     elseif (type == PTR_VARIABLE) {
         return "ptr";
@@ -964,6 +975,12 @@ fn get_size(type: int): int {
     elseif (type == STRING_VARIABLE) {
         return 8;
     }
+    elseif (type == STRING_LITERAL_VARIABLE) {
+        return 8;
+    }
+    elseif (type == STRING_BUILDER_VARIABLE) {
+        return 8;
+    }
     elseif (type == PTR_VARIABLE) {
         return 8;
     }
@@ -1010,6 +1027,7 @@ fn add_struct(struct_registry: StructRegistry*): StructDefinition* {
     let struct_definition = new StructDefinition*;
     struct_definition->size = 0;
     struct_definition->type = 1 << 7 | struct_registry->definitions.len();
+    struct_definition->members = new StructMember*[];
     struct_registry->definitions.append(struct_definition);
     return struct_definition;
 }
@@ -1040,7 +1058,7 @@ fn get_global_variable(global_scope: GlobalScope*, name: str): GlobalVariable* {
             return global_scope->variables[i];
         }
     }
-    return 0;
+    return 0 as GlobalVariable*;
 }
 
 fn new_global_scope(): GlobalScope* {
@@ -1090,7 +1108,7 @@ fn get_variable(stack_frame: StackFrame*, name: str): StackVariable* {
             return get_variable(stack_frame->parent, name);
         }
     }
-    return 0;
+    return 0 as StackVariable*;
 }
 
 fn set_bits(type: int, pointer_bit: int, array_bit: int, const_bit: int): int {
@@ -1213,7 +1231,7 @@ struct StructMemberNode {
 struct IfStatementNode {
     condition: AstNode*,
     then_block: AstBlock*,
-    else_block: AstBlock*[],
+    else_block: AstBlock*,
     else_if_conditions: AstBlock*[],
     else_if_blocks: AstBlock*[],
     else_if_count: int,
@@ -1319,7 +1337,6 @@ fn parse_type(): int {
         }
         elseif (token->type == LBRACKET) {
             consume_next_token();
-            let index = get_expression(1);
             expect_token(RBRACKET);
             base_type = to_array(base_type);
         }
@@ -1334,10 +1351,11 @@ fn parse_primary(): AstNode* {
     let token = get_next_token();
     
     if (token->type == INT) {
+
         let node = new AstNode*;
         node->type = EXPRESSION_INT;
         let int_node = new IntNode*;
-        int_node->value = token->value;
+        int_node->value = *(token->value as int*);
         node->node = int_node;
         return node;
     }
@@ -1345,7 +1363,7 @@ fn parse_primary(): AstNode* {
         let node = new AstNode*;
         node->type = EXPRESSION_LONG;
         let long_node = new LongNode*;
-        long_node->value = token->value;
+        long_node->value = *(token->value as long*);
         node->node = long_node;
         return node;
     }
@@ -1355,13 +1373,12 @@ fn parse_primary(): AstNode* {
             node->type = EXPRESSION_FUNCTION_CALL;
             let function_call_node = new FunctionCallNode*;
             function_call_node->arguments = new AstNode*[];
-            function_call_node->name = token->value;
+            function_call_node->name = token->value as str;
 
             expect_token(LPAREN);
 
             while (peek_next_token()->type != RPAREN) {
                 let argument = get_expression(1);
-
                 add_argument(function_call_node, argument);
                 if (peek_next_token()->type != RPAREN) {
                     expect_token(COMMA);
@@ -1377,7 +1394,7 @@ fn parse_primary(): AstNode* {
             let node = new AstNode*;
             node->type = EXPRESSION_VARIABLE;
             let var_node = new VariableNode*;
-            var_node->name = token->value;
+            var_node->name = token->value as str;
             node->node = var_node;
             return node;
         }
@@ -1486,7 +1503,7 @@ fn get_expression(min_precedence: int): AstNode* {
             }
             member->type = EXPRESSION_STRUCT_MEMBER;
             let struct_member_node = new StructMemberNode*;
-            struct_member_node->name = token->value;
+            struct_member_node->name = token->value as str;
             member->node = struct_member_node;
 
             let node = new AstNode*;
@@ -1518,9 +1535,12 @@ fn get_expression(min_precedence: int): AstNode* {
             let function_call_node = new FunctionCallNode*;
 
             token = expect_token(IDENT);
-            function_call_node->name = token->value;
+            function_call_node->name = token->value as str;
 
             expect_token(LPAREN);
+
+            function_call_node->arguments = new AstNode*[];
+            add_argument(function_call_node, left);
 
             while (peek_next_token()->type != RPAREN) {
                 let argument = get_expression(1);
@@ -1572,7 +1592,6 @@ fn get_statement(): AstNode* {
 
     let token = get_next_token();
 
-
     if (token->type == LET || token->type == CONST) {
         if (token->type == CONST && peek_next_token()->type == LBRACE) {
             consume_next_token();
@@ -1602,8 +1621,8 @@ fn get_statement(): AstNode* {
         let let_node = new AssignNode*;
         let_node->is_const = (token->type == CONST);
         let_node->type = UNDEFINED_VARIABLE;
-        let_node->lvalue = 0;
-        let_node->rvalue = 0;
+        let_node->lvalue = 0 as AstNode*;
+        let_node->rvalue = 0 as AstNode*;
         token = expect_token(IDENT);
 
         if (peek_next_token()->type == COLON) {
@@ -1611,7 +1630,7 @@ fn get_statement(): AstNode* {
             let_node->type = parse_type();
         }
 
-        let_node->name = token->value;
+        let_node->name = token->value as str;
 
         if (peek_next_token()->type == ASSIGN) {
             consume_next_token();
@@ -1623,9 +1642,6 @@ fn get_statement(): AstNode* {
         expect_token(SEMICOLON);
     }
     elseif (token->type == IF) {
-
-
-
         node->type = STATEMENT_IF;
         expect_token(LPAREN);
 
@@ -1652,6 +1668,7 @@ fn get_statement(): AstNode* {
 
             if_statement_node->else_if_blocks.append(elseif_block);
             if_statement_node->else_if_conditions.append(elseif_conditional_node);
+            if_statement_node->else_if_count = if_statement_node->else_if_count + 1;
         }
         if (peek_next_token()->type == ELSE) {
             consume_next_token();
@@ -1669,8 +1686,8 @@ fn get_statement(): AstNode* {
         let function_signature = add_signature(function_registry);
 
         token = get_next_token();
-        function_node->name = token->value;
-        function_signature->name = token->value;
+        function_node->name = token->value as str;
+        function_signature->name = token->value as str;
         function_node->function_signature = function_signature;
 
         expect_token(LPAREN);
@@ -1696,7 +1713,7 @@ fn get_statement(): AstNode* {
         function_signature->return_type = return_type;
 
         let total_offset = 16;
-        for (let i = 0; i < function_signature->parameters.len(); i = i + 1) {
+        for (let i = function_signature->parameters.len() - 1; i >= 0; i = i - 1) {
             let parameter = function_signature->parameters[i];
             parameter->offset = total_offset;
             total_offset = total_offset + get_size(parameter->type);
@@ -1726,12 +1743,12 @@ fn get_statement(): AstNode* {
     }
     elseif (token->type == BREAK) {
         node->type = STATEMENT_BREAK;
-        node->node = 0;
+        node->node = 0 as AstNode*;
         expect_token(SEMICOLON);
     }
     elseif (token->type == CONTINUE) {
         node->type = STATEMENT_CONTINUE;
-        node->node = 0;
+        node->node = 0 as AstNode*;
         expect_token(SEMICOLON);
     }
     elseif (token->type == STRUCT) {
@@ -1740,14 +1757,14 @@ fn get_statement(): AstNode* {
         let struct_definition = add_struct(struct_registry);
 
         token = get_next_token();
-        struct_node->name = token->value;
-        struct_definition->name = token->value;
+        struct_node->name = token->value as str;
+        struct_definition->name = token->value as str;
 
         expect_token(LBRACE);
         while (peek_next_token()->type != RBRACE) {
             let member = new StructMember*;
             token = expect_token(IDENT);
-            member->name = token->value;
+            member->name = token->value as str;
             expect_token(COLON);
             let type = parse_type();
             add_member(struct_definition, member->name, type);
@@ -1870,8 +1887,9 @@ fn dealign_stack(text_buffer: TextBuffer*, offset: int) {
 }
 
 fn print_stack_frame_size(text_buffer: TextBuffer*, stack_frame: StackFrame*) {
-    let stack_frame_size = -stack_frame->stack_size;
+    let stack_frame_size = -(stack_frame->stack_size);
     if (stack_frame_size > 0) {
+        stack_frame_size = (stack_frame_size + 15) & (!15);
         if (text_buffer) {
             add_to_text_buffer(text_buffer, "\tsubq $" + int_to_str(stack_frame_size) + ", %rsp\n");
         }
@@ -1959,7 +1977,8 @@ fn compile_unary_expression(text_buffer: TextBuffer*, node: AstNode*, stack_fram
         }
     }
     else {
-        print("Unknown unary expression type " + int_to_str(unary_expression_node->unary_expression_type) + "\n");
+        print("Unknown unary expression type " + debug_token_value_to_str(unary_expression_node->unary_expression_type) + "\n");
+        add_to_text_buffer(text_buffer, "Unknown unary expression type " + int_to_str(unary_expression_node->unary_expression_type) + "\n");
     }
     return value_type;
 }
@@ -1986,6 +2005,7 @@ fn compile_char_into_builder(text_buffer: TextBuffer*) {
     add_to_text_buffer(text_buffer, "\tmovq %rax, %r15\n");
 
     add_to_text_buffer(text_buffer, ".L" + int_to_str(index) + "_after_grow:\n");
+    add_to_text_buffer(text_buffer, "\tleaq (%r15,%r14), %rdi\n");
     add_to_text_buffer(text_buffer, "\tmovb %r12b, (%r15,%r14)\n");
     add_to_text_buffer(text_buffer, "\taddq %rbx, %r14\n");
     add_to_text_buffer(text_buffer, "\tmovb $0, (%r15,%r14)\n");
@@ -2034,7 +2054,7 @@ fn compile_binary_expression(text_buffer: TextBuffer*, node: AstNode*, stack_fra
     let operator = binary_expression_node->binary_expression_type;
     let right_expression_type = binary_expression_node->right->type;
 
-    let preserve_rax = right_expression_type == EXPRESSION_BINARY || right_expression_type == EXPRESSION_FUNCTION_CALL || right_expression_type == EXPRESSION_ARROW || right_expression_type == EXPRESSION_UNARY || right_expression_type == EXPRESSION_INDEX;
+    let preserve_rax = right_expression_type == EXPRESSION_BINARY || right_expression_type == EXPRESSION_FUNCTION_CALL || right_expression_type == EXPRESSION_ARROW || right_expression_type == EXPRESSION_UNARY || right_expression_type == EXPRESSION_INDEX || right_expression_type == EXPRESSION_AS;
 
     let left_type = compile_expression_into_register(text_buffer, binary_expression_node->left, stack_frame, 'a', RVALUE);
 
@@ -2050,7 +2070,25 @@ fn compile_binary_expression(text_buffer: TextBuffer*, node: AstNode*, stack_fra
         rsp_offset = rsp_offset + 8;
     }
 
-    if (operator == PLUS && (get_underlying_type(left_type) == to_pointer(CHAR_VARIABLE)) && (get_underlying_type(right_type) == to_pointer(CHAR_VARIABLE))) {
+    let right_underlying_type = get_underlying_type(right_type);
+    let is_right_char = (right_underlying_type == to_pointer(CHAR_VARIABLE)) || (right_underlying_type == CHAR_VARIABLE);
+
+    let left_underlying_type = get_underlying_type(left_type);
+    let is_left_char = (left_underlying_type == to_pointer(CHAR_VARIABLE)) || (left_underlying_type == CHAR_VARIABLE);
+
+    if (operator == PLUS && left_type == STRING_BUILDER_VARIABLE && is_right_char && right_expression_type != EXPRESSION_FUNCTION_CALL) {
+        add_to_text_buffer(text_buffer, "\tmovq %rdx, %r12\n");
+        if (right_type == CHAR_VARIABLE) {
+            compile_char_into_builder(text_buffer);
+        }
+        else {
+            compile_string_into_builder(text_buffer);
+        }
+
+        add_to_text_buffer(text_buffer, "\tmovq %r15, %rax\n");
+        return STRING_BUILDER_VARIABLE;
+    }
+    elseif (operator == PLUS && is_left_char && is_right_char) {
         add_to_text_buffer(text_buffer, "\tpushq %rdx\n");
         rsp_offset = rsp_offset - 8;
         add_to_text_buffer(text_buffer, "\tpushq %rax\n");
@@ -2082,19 +2120,11 @@ fn compile_binary_expression(text_buffer: TextBuffer*, node: AstNode*, stack_fra
         add_to_text_buffer(text_buffer, "\tmovq %r15, %rax\n");
         return STRING_BUILDER_VARIABLE;
     }
-    elseif (operator == PLUS && left_type == STRING_BUILDER_VARIABLE && (right_type == STRING_VARIABLE || right_type == STRING_LITERAL_VARIABLE || right_type == STRING_BUILDER_VARIABLE || right_type == CHAR_VARIABLE)) {
-        add_to_text_buffer(text_buffer, "\tmovq %rdx, %r12\n");
-        if (right_type == CHAR_VARIABLE) {
-            compile_char_into_builder(text_buffer);
-        }
-        else {
-            compile_string_into_builder(text_buffer);
-        }
 
-        add_to_text_buffer(text_buffer, "\tmovq %r15, %rax\n");
-        return STRING_BUILDER_VARIABLE;
-    }
-    elseif ((operator == EQ || operator == NEQ) && (left_type == STRING_VARIABLE || left_type == STRING_LITERAL_VARIABLE || left_type == STRING_BUILDER_VARIABLE) && (right_type == STRING_VARIABLE || right_type == STRING_LITERAL_VARIABLE || right_type == STRING_BUILDER_VARIABLE)) {
+    
+    if ((operator == EQ || operator == NEQ) && 
+        (get_underlying_type(left_type) == to_pointer(CHAR_VARIABLE)) &&
+        (get_underlying_type(right_type) == to_pointer(CHAR_VARIABLE))) {
         add_to_text_buffer(text_buffer, "\tmovq %rax, %rdi\n");
         add_to_text_buffer(text_buffer, "\tmovq %rdx, %rsi\n");
 
@@ -2301,7 +2331,7 @@ fn compile_function_call(node: AstNode*, text_buffer: TextBuffer*, stack_frame: 
     }
     elseif (name == "append") {
         if (function_call_node->arguments.len() != 2) {
-            print("append function takes exactly two arguments\n");
+            print("append function takes exactly two arguments, got " + int_to_str(function_call_node->arguments.len()) + "\n");
         }
         let alignment_offset = align_stack(text_buffer, rsp_offset);
 
@@ -2337,7 +2367,7 @@ fn compile_function_call(node: AstNode*, text_buffer: TextBuffer*, stack_frame: 
         add_to_text_buffer(text_buffer, ".L" + int_to_str(index) + "_after_grow:\n");
         add_to_text_buffer(text_buffer, "\tmovslq 8(%rax), %rdx\n");
         add_to_text_buffer(text_buffer, "\tmovq (%rax), %rax\n");
-        add_to_text_buffer(text_buffer, "\tleaq (%rax,%rdx," + int_to_str(get_size(element_type)) + "), %rax\n");
+        add_to_text_buffer(text_buffer, "\tleaq (%rax, %rdx, " + int_to_str(get_size(element_type)) + "), %rax\n");
         add_to_text_buffer(text_buffer, "\tmov" + get_word_size(get_size(element_type)) + " " + get_register_for_type('b', element_type) + ", (%rax)\n");
 
         if (type == LVALUE) {
@@ -2360,6 +2390,7 @@ fn compile_function_call(node: AstNode*, text_buffer: TextBuffer*, stack_frame: 
         if (type == LVALUE) {
             print("User defined function call is not allowed as lvalue\n");
         }
+
 
         let function_signature = get_signature(function_registry, name);
         let arguments_size = 0;
@@ -2386,7 +2417,7 @@ fn compile_function_call(node: AstNode*, text_buffer: TextBuffer*, stack_frame: 
         add_to_text_buffer(text_buffer, "\tcall " + name + "\n");
 
         if (return_type != VOID) {
-            add_to_text_buffer(text_buffer, "\tmov" + get_word_size(get_size(return_type)) + " %rax, " + get_register_for_type('a', return_type) + "\n");
+            add_to_text_buffer(text_buffer, "\tmov" + get_word_size(get_size(return_type)) + " " + get_register_for_type('a', return_type) + ", " + get_register_for_type(reg, return_type) + "\n");
         }
 
         for (let i = 0; i < function_signature->parameters.len(); i = i + 1) {
@@ -2460,14 +2491,14 @@ fn compile_expression_into_register(text_buffer: TextBuffer*, node: AstNode*, st
                         }
                     }
                     else {
-                        add_to_text_buffer(text_buffer, "\tmov" + word_size + " ." + global_variable->name + ", " + register_name + "\n");
+                        add_to_text_buffer(text_buffer, "\tmov" + word_size + " ." + global_variable->name + "(%rip), " + register_name + "\n");
                     }
                 }
                 elseif (type == LVALUE) {
                     if (is_const(variable_type)) {
                         print("Const variables cannot be lvalues\n");
                     }
-                    add_to_text_buffer(text_buffer, "\tlea" + word_size + " ." + global_variable->name + ", " + register_name + "\n");
+                    add_to_text_buffer(text_buffer, "\tlea" + word_size + " ." + global_variable->name + "(%rip), " + register_name + "\n");
                 }
             }
             else {
@@ -2498,7 +2529,7 @@ fn compile_expression_into_register(text_buffer: TextBuffer*, node: AstNode*, st
         let string_node = (node->node as StringLiteralNode*)->name;
         let global_variable = get_global_variable(global_scope, string_node);
         let register_name = get_register_for_type(reg, global_variable->type);
-        add_to_text_buffer(text_buffer, "\tleaq ." + global_variable->name + ", " + register_name + "\n");
+        add_to_text_buffer(text_buffer, "\tleaq ." + global_variable->name + "(%rip), " + register_name + "\n");
         return global_variable->type;
     }
     elseif (node->type == EXPRESSION_CHAR) {
@@ -2508,7 +2539,7 @@ fn compile_expression_into_register(text_buffer: TextBuffer*, node: AstNode*, st
         let char_node = (node->node as CharNode*)->name;
         let global_variable = get_global_variable(global_scope, char_node);
         let register_name = get_register_for_type(reg, global_variable->type);
-        add_to_text_buffer(text_buffer, "\tmovb ." + global_variable->name + ", " + register_name + "\n");
+        add_to_text_buffer(text_buffer, "\tmovb ." + global_variable->name + "(%rip), " + register_name + "\n");
         return global_variable->type;
     }
     elseif (node->type == EXPRESSION_FUNCTION_CALL) {
@@ -2536,7 +2567,7 @@ fn compile_expression_into_register(text_buffer: TextBuffer*, node: AstNode*, st
             add_to_text_buffer(text_buffer, "\tmovq $" + int_to_str(get_size(element_type)) + ", %rdx\n");
             add_to_text_buffer(text_buffer, "\tcall memset\n");
 
-            add_to_text_buffer(text_buffer, "\tmovq %rax, " + get_register_for_type(reg, type) + "\n");
+            add_to_text_buffer(text_buffer, "\tmovq %rax, " + get_register_for_type(reg, node_type) + "\n");
         }
         elseif (is_array(node_type)) {
             add_to_text_buffer(text_buffer, "\tmovq $" + int_to_str(16) + ", %rdi\n");
@@ -2545,8 +2576,8 @@ fn compile_expression_into_register(text_buffer: TextBuffer*, node: AstNode*, st
             let element_type = dereference_type(dereference_type(node_type));
             let base_capacity = 4;
             add_to_text_buffer(text_buffer, "\tmovq %rax, %rbx\n");
-            add_to_text_buffer(text_buffer, "\tmovq $0, " + int_to_str(8) + "(%rbx)\n");
-            add_to_text_buffer(text_buffer, "\tmovq $" + int_to_str(base_capacity) + ", " + int_to_str(12) + "(%rbx)\n");
+            add_to_text_buffer(text_buffer, "\tmovl $0, " + int_to_str(8) + "(%rbx)\n");
+            add_to_text_buffer(text_buffer, "\tmovl $" + int_to_str(base_capacity) + ", " + int_to_str(12) + "(%rbx)\n");
             add_to_text_buffer(text_buffer, "\tmovq $" + int_to_str(get_size(element_type) * base_capacity) + ", %rdi\n");
             add_to_text_buffer(text_buffer, "\tcall malloc\n");
 
@@ -2556,13 +2587,13 @@ fn compile_expression_into_register(text_buffer: TextBuffer*, node: AstNode*, st
             add_to_text_buffer(text_buffer, "\tcall memset\n");
 
             add_to_text_buffer(text_buffer, "\tmovq %rax, " + int_to_str(0) + "(%rbx)\n");
-            add_to_text_buffer(text_buffer, "\tmovq %rbx, " + get_register_for_type(reg, type) + "\n");
+            add_to_text_buffer(text_buffer, "\tmovq %rbx, " + get_register_for_type(reg, node_type) + "\n");
         }
         else {
             print("New keyword can only be used to create pointers and arrays\n");
         }
         dealign_stack(text_buffer, alignment_offset);
-        return type;
+        return node_type;
     }
     elseif (node->type == EXPRESSION_ARROW) {
         let arrow_node = (node->node as ArrowNode*);
@@ -2576,7 +2607,6 @@ fn compile_expression_into_register(text_buffer: TextBuffer*, node: AstNode*, st
         if (!(!is_pointer(left_type) && !is_array(left_type) && is_struct(left_type))) {
             print("Expected struct type, got " + debug_variable_type_name(left_type) + "\n");
         }
-
         let struct_definition = get_struct_with_index(struct_registry, left_type ^ (1 << 7));
         let member = get_struct_member(struct_definition, (arrow_node->member->node as StructMemberNode*)->name);
         let member_type = member->type;
@@ -2652,7 +2682,6 @@ fn compile_expression_into_register(text_buffer: TextBuffer*, node: AstNode*, st
         else {
             print("Narrowing conversion from " + debug_variable_type_name(value_type) + " to " + debug_variable_type_name(cast_type) + "\n");
         }
-        print("Casting from " + debug_variable_type_name(value_type) + " to " + debug_variable_type_name(cast_type) + "\n");
         return cast_type;
     }
     print("Unknown expression type to put in register " + int_to_str(node->type) + "\n");
@@ -2688,7 +2717,9 @@ fn compile_assign(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFr
                 if (assign_node->is_const) {
                     expression_type = to_const(expression_type);
                 }
-                add_global_variable(global_scope, name, (int_node->value) as ptr, expression_type);
+                let intPtr = new int*;
+                *intPtr = int_node->value;
+                add_global_variable(global_scope, name, intPtr as ptr, expression_type);
             }
         }
         elseif (rvalue_type == EXPRESSION_LONG) {
@@ -2701,7 +2732,9 @@ fn compile_assign(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFr
                 if (assign_node->is_const) {
                     expression_type = to_const(expression_type);
                 }
-                add_global_variable(global_scope, name, (long_node->value) as ptr, expression_type);
+                let longPtr = new long*;
+                *longPtr = long_node->value; 
+                add_global_variable(global_scope, name, longPtr as ptr, expression_type);
             }
         }
         elseif (rvalue_type == EXPRESSION_BINARY) {
@@ -2736,7 +2769,7 @@ fn compile_assign(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFr
                 add_to_text_buffer(text_buffer, "\tleaq ." + global_variable->name + "(%rip), %rax\n");
             }
             else {
-                add_global_variable(global_scope, name, @(global_variable->name) as ptr, expression_type);
+                add_global_variable(global_scope, name, global_variable->name as ptr, expression_type);
             }
         }
         elseif (rvalue_type == EXPRESSION_CHAR) {
@@ -2744,7 +2777,7 @@ fn compile_assign(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFr
             let global_variable = get_global_variable(global_scope, char_node->name);
             expression_type = CHAR_VARIABLE;
             if (text_buffer) {
-                add_to_text_buffer(text_buffer, "\tmovb ." + global_variable->name + ", %al\n");
+                add_to_text_buffer(text_buffer, "\tmovb ." + global_variable->name + "(%rip), %al\n");
             }
             else {
                 global_variable->name = name;
@@ -2761,9 +2794,10 @@ fn compile_assign(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFr
         }
 
 
+
         if ((text_buffer != (0 as ptr)) && (type == STATEMENT_ASSIGN)) {
             variable_type = dereference_type(variable_type);
-            if (variable_type != expression_type) {
+            if (get_underlying_type(variable_type) != get_underlying_type(expression_type)) {
                 if (!(variable_type == PTR_VARIABLE && (is_pointer(expression_type) || is_array(expression_type)))) {
                     print("Implicit conversion not possible. Trying to assign type " + debug_variable_type_name(expression_type) + " to variable type " + debug_variable_type_name(variable_type) + "\n");
                 }
@@ -2811,7 +2845,7 @@ fn compile_if_jump(text_buffer: TextBuffer*, if_statement_node: IfStatementNode*
 
 fn compile_statement(text_buffer: TextBuffer*, stack_frame: StackFrame*, statement: AstNode*, curr_func: FunctionSignature*, curr_loop: LoopSignature*) 
 
-fn compile_block(text_buffer: TextBuffer*, block: AstBlock*, stack_frame: StackFrame*, curr_func: FunctionSignature*, curr_loop: LoopSignature*) {
+fn compile_block(text_buffer: TextBuffer*, stack_frame: StackFrame*, block: AstBlock*, curr_func: FunctionSignature*, curr_loop: LoopSignature*) {
     for (let i = 0; i < block->statements.len(); i = i + 1) {
         compile_statement(text_buffer, stack_frame, block->statements[i], curr_func, curr_loop);
     }
@@ -2821,16 +2855,18 @@ fn compile_if_block(text_buffer: TextBuffer*, if_block: AstBlock*, stack_frame: 
     let block_stack_frame = new_stack_frame(stack_frame);
     let block_text_buffer = new_text_buffer();
 
+
     compile_block(block_text_buffer, block_stack_frame, if_block, curr_func, curr_loop);
 
-    add_to_text_buffer(text_buffer, "\tjmp .L" + int_to_str(index) + "_end\n");
-    add_to_text_buffer(text_buffer, block_text_buffer->buffer);
+    add_to_text_buffer(block_text_buffer, "\tjmp .L" + int_to_str(index) + "_end\n");
 
+    print_stack_frame_size(text_buffer, block_stack_frame);
     terminate_buffer(block_text_buffer);
-    add_to_text_buffer(text_buffer, block_text_buffer->buffer);
+    add_to_text_buffer(text_buffer, *(block_text_buffer->buffer));
 }
 
 fn compile_if(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFrame*, curr_func: FunctionSignature*, curr_loop: LoopSignature*) {
+
     let if_statement_node = (node->node as IfStatementNode*);
 
     let index = get_label_index();
@@ -2872,14 +2908,17 @@ fn compile_return(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFr
     }
 
     if (return_node->value == (0 as AstNode*)) {
+        add_to_text_buffer(text_buffer, "\tleave\n");
+        add_to_text_buffer(text_buffer, "\tret\n");
         return VOID;
     }
 
     let return_type = curr_func->return_type;
     let return_expression_type = compile_expression_into_register(text_buffer, return_node->value, stack_frame, 'a', RVALUE);
 
-    if (return_type != return_expression_type) {
-        print("Return type mismatch in function " + curr_func->name + ". Expected " + debug_variable_type_name(return_type) + ", got " + debug_variable_type_name(return_expression_type) + "\n");
+    if (get_underlying_type(return_type) != get_underlying_type(return_expression_type)) {
+        print("Type in return statement doesnt match the return type of function " + curr_func->name + ". Expected " + debug_variable_type_name(return_type) + ", got " + debug_variable_type_name(return_expression_type) + "\n");
+        print("Underlying types are: " + debug_variable_type_name(get_underlying_type(return_type)) + " and " + debug_variable_type_name(get_underlying_type(return_expression_type)) + "\n");
     }
 
     add_to_text_buffer(text_buffer, "\tleave\n");
@@ -2890,10 +2929,10 @@ fn compile_return(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFr
 fn compile_function(node: AstNode*, stack_frame: StackFrame*) {
 
     let function_node = (node->node as FunctionNode*);
-    if (function_node->body == (0 as ptr)) {
+    if ((function_node->body) == (0 as ptr)) {
         return;
     }
-   
+
     let function_stack_frame = new_stack_frame(0 as StackFrame*);
     let function_text_buffer = new_text_buffer();
     let function_signature = function_node->function_signature;
@@ -2906,9 +2945,10 @@ fn compile_function(node: AstNode*, stack_frame: StackFrame*) {
     }
     for (let i = 0; i < function_node->body->statements.len(); i = i + 1) {
         if (function_node->body->statements[i]->type == STATEMENT_RETURN) {
-            let return_type = compile_return(function_node->body->statements[i], function_text_buffer, function_stack_frame, function_signature);
-            if (return_type != function_signature->return_type) {
+            let return_type = compile_return(function_text_buffer, function_node->body->statements[i], function_stack_frame, function_signature);
+            if (get_underlying_type(return_type) != get_underlying_type(function_signature->return_type)) {
                 print("Return type mismatch in function " + function_node->name + ". Expected " + debug_variable_type_name(function_signature->return_type) + ", got " + debug_variable_type_name(return_type) + "\n");
+                print("Underlying types are: " + debug_variable_type_name(get_underlying_type(function_signature->return_type)) + " and " + debug_variable_type_name(get_underlying_type(return_type)) + "\n");
             }
         }
         else {
@@ -2922,8 +2962,9 @@ fn compile_function(node: AstNode*, stack_frame: StackFrame*) {
     print("\tmovq %rsp, %rbp\n");
     rsp_offset = 0;
 
+    print_stack_frame_size(0 as TextBuffer*, function_stack_frame);
     terminate_buffer(function_text_buffer);
-    print(function_text_buffer->buffer);
+    print(*(function_text_buffer->buffer));
 
     print("\tleave\n\tret\n");
 }
@@ -2934,10 +2975,10 @@ fn compile_break(text_buffer: TextBuffer*, stack_frame: StackFrame*, curr_loop: 
     }
 
     if (curr_loop->type == STATEMENT_FOR) {
-        print("\tjmp .L" + int_to_str(curr_loop->index) + "_for_end\n");
+        add_to_text_buffer(text_buffer, "\tjmp .L" + int_to_str(curr_loop->index) + "_for_end\n");
     }
     elseif (curr_loop->type == STATEMENT_WHILE) {
-        print("\tjmp .L" + int_to_str(curr_loop->index) + "_while_end\n");
+        add_to_text_buffer(text_buffer, "\tjmp .L" + int_to_str(curr_loop->index) + "_while_end\n");
     }
     else {
         print("Unknown loop type " + int_to_str(curr_loop->type) + "\n");
@@ -2950,10 +2991,10 @@ fn compile_continue(text_buffer: TextBuffer*, stack_frame: StackFrame*, curr_loo
     }
     
     if (curr_loop->type == STATEMENT_FOR) {
-        print("\tjmp .L" + int_to_str(curr_loop->index) + "_for_inc\n");
+        add_to_text_buffer(text_buffer, "\tjmp .L" + int_to_str(curr_loop->index) + "_for_inc\n");
     }
     elseif (curr_loop->type == STATEMENT_WHILE) {
-        print("\tjmp .L" + int_to_str(curr_loop->index) + "_while_start\n");
+        add_to_text_buffer(text_buffer, "\tjmp .L" + int_to_str(curr_loop->index) + "_while_start\n");
     }
     else {
         print("Unknown loop type " + int_to_str(curr_loop->type) + "\n");
@@ -2985,8 +3026,9 @@ fn compile_while(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFra
 
     add_to_text_buffer(while_text_buffer, ".L" + int_to_str(index) + "_while_end:\n");
 
+    print_stack_frame_size(text_buffer, while_stack_frame);
     terminate_buffer(while_text_buffer);
-    add_to_text_buffer(text_buffer, while_text_buffer->buffer);
+    add_to_text_buffer(text_buffer, *(while_text_buffer->buffer));
 }
     
 fn compile_for(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFrame*, curr_func: FunctionSignature*) {
@@ -3021,8 +3063,9 @@ fn compile_for(text_buffer: TextBuffer*, node: AstNode*, stack_frame: StackFrame
 
     add_to_text_buffer(for_text_buffer, ".L" + int_to_str(index) + "_for_end:\n");
 
+    print_stack_frame_size(text_buffer, for_stack_frame);
     terminate_buffer(for_text_buffer);
-    add_to_text_buffer(text_buffer, for_text_buffer->buffer);
+    add_to_text_buffer(text_buffer, *(for_text_buffer->buffer));
 }
 
 fn compile_statement(text_buffer: TextBuffer*, stack_frame: StackFrame*, statement: AstNode*, curr_func: FunctionSignature*, curr_loop: LoopSignature*) {
@@ -3051,11 +3094,17 @@ fn compile_statement(text_buffer: TextBuffer*, stack_frame: StackFrame*, stateme
     elseif (statement->type == STATEMENT_CONTINUE) {
         compile_continue(text_buffer, stack_frame, curr_loop);
     }
+    elseif (statement->type == EXPRESSION_FUNCTION_CALL) {
+        compile_function_call(statement, text_buffer, stack_frame, 'a', RVALUE);
+    }
     elseif (statement->type == STATEMENT_WHILE) {
         compile_while(text_buffer, statement, stack_frame, curr_func);
     }
     elseif (statement->type == STATEMENT_FOR) {
         compile_for(text_buffer, statement, stack_frame, curr_func);
+    }
+    elseif (statement->type == STATEMENT_STRUCT || statement->type == STATEMENT_NONE) {
+
     }
     else {
         print("Unknown statement type " + int_to_str(statement->type) + "\n");
@@ -3072,8 +3121,13 @@ let int_to_str_asm_code = ".globl int_to_str\nint_to_str:\n\tpush %rbp\n\tmovq %
 
 let char_to_str_asm_code = ".globl char_to_str\nchar_to_str:\n\tpushq %rbp\n\tmovq %rsp, %rbp\n\tmovb %al, %bl\n\tmovq $16, %rdi\n\tcall malloc\n\tmovq %rax, %rdi\n\tmovb %bl, (%rdi)\n\tmovb $0, 1(%rdi)\n\tmovq %rdi, %rax\n\tleave\n\tret\n";
 
+let read_file_asm_code = ".globl read_file\nread_file:\n\tpushq %rbp\n\tmovq %rsp, %rbp\n\tmovq %rax, %rdi\n\tmovq $2, %rax\n\tmovq $0, %rsi\n\tmovq $0, %rdx\n\tsyscall\n\tmovq %rax, %r12\n\tmovq $5, %rax\n\tmovq %r12, %rdi\n\tleaq file_statbuf(%rip), %rsi\n\tsyscall\n\tmovq 48+file_statbuf(%rip), %r15\n\tmovq %r15, %rdi\n\taddq $1, %rdi\n\tcall malloc\n\tmovq %rax, %r13\n\n\tmovq $0, %rax\n\tmovq %r12, %rdi\n\tmovq %r13, %rsi\n\tmovq %r15, %rdx\n\tsyscall\n\tmovq %rax, %r14\n\taddq %r13, %r14\n\tmovb $0, (%r14)\n\tmovq $3, %rax\n\tmovq %r12, %rdi\n\tsyscall\n\tmovq %r13, %rax\n\tleave\n\tret\n";
+
+
 fn main() {
-    print("=================== START OF COMPILER v2 =======================\n");
+
+    input_text = read_file("input/compiler");
+
 
     global_scope = new_global_scope();
 
@@ -3102,6 +3156,11 @@ fn main() {
     char_to_str_signature->return_type = STRING_VARIABLE;
     add_parameter(char_to_str_signature, "char_var", CHAR_VARIABLE);
 
+    let read_file_signature = add_signature(function_registry);
+    read_file_signature->name = "read_file";
+    read_file_signature->return_type = STRING_VARIABLE;
+    add_parameter(read_file_signature, "str", STRING_VARIABLE);
+
     lex_all_tokens();
 
     print(".section .text\n");
@@ -3109,7 +3168,6 @@ fn main() {
     print(".extern realloc\n");
     print(".extern snprintf\n");
     print(".extern strcmp\n");
-
 
     while (peek_next_token() != (0 as Token*)) {
         if (peek_next_token()->type == END) {
@@ -3125,6 +3183,7 @@ fn main() {
     print(long_to_str_asm_code);
     print(int_to_str_asm_code);
     print(char_to_str_asm_code);
+    print(read_file_asm_code);
 
 
     print(".section .data\n");
@@ -3144,7 +3203,7 @@ fn main() {
             print(".quad " + *(global_scope->variables[i]->value as long*).long_to_str() + "\n");
         }
         elseif (variable_type == STRING_VARIABLE) {
-            print(".quad ." + global_scope->variables[i]->value as char* + "\n");
+            print(".quad ." + (global_scope->variables[i]->value as char*) + "\n");
         }
         elseif (variable_type == INT_VARIABLE) {
             print(".quad " + (*(global_scope->variables[i]->value as int*)).int_to_str() + "\n");
@@ -3165,12 +3224,13 @@ fn main() {
         }
         if (variable_type == STRING_LITERAL_VARIABLE) {
             print("\t." + global_scope->variables[i]->name + ":\t");
-            print(".string \"" + *(global_scope->variables[i]->value as char*).char_to_str() + "\"\n");
+            print(".string \"" + ((global_scope->variables[i]->value) as char*) + "\"\n");
         }
     }
     print("\t.long_fmt:\t.string \"%ld\"\n");
     print("\t.int_fmt:\t.string \"%d\"\n");
+    print(".section .bss\n");
+    print("\tfile_statbuf:\t.skip 144\n");
 
 
-    print("=================== END OF COMPILER v2 =======================\n");
 }

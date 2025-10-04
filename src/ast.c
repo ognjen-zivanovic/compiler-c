@@ -358,7 +358,7 @@ struct AstNode* get_expression(int min_precedence) {
             node->type = EXPRESSION_AS;
             struct AsNode* as_node = malloc(sizeof(struct AsNode));
             // print in red with yellow background
-            fprintf(stderr, "\x1b[31mCast type is %s\x1b[0m\n", debug_variable_type_name(type));
+            //fprintf(stderr, "\x1b[31mCast type is %s\x1b[0m\n", debug_variable_type_name(type));
             as_node->value = left;
             as_node->type = type;
 
